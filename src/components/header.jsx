@@ -1,12 +1,14 @@
-import React, { useRef, useEffect, useState} from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useMemo, useState} from 'react';
 import { useNavigate } from 'react-router-dom';
 import finngen from '../img/finnGen_logo_full.svg'
+import finngenMark from '../img/finnGen_logo.svg'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faSearch } from '@fortawesome/free-solid-svg-icons'
 import { faFilter } from '@fortawesome/free-solid-svg-icons'
-import { faX } from '@fortawesome/free-solid-svg-icons'
+import { faX, faSliders } from '@fortawesome/free-solid-svg-icons'
 import { faCaretDown, faCaretUp } from '@fortawesome/free-solid-svg-icons'
 import * as d3 from "d3";
+import { InfoIcon } from './infoIcon'
 
 function Header (props) {
     const color = props.color
@@ -44,16 +46,64 @@ function Header (props) {
     const updateInclusions = props.updateInclusions
     const nodes = props.nodes
     const isMeasurement = props.isMeasurement
+    const missingConcepts = props.missingConcepts || []
     const codes = conceptList.map(d => d.concept_id.toString())
     const names = conceptList.map(d => d.concept_name.toLowerCase())
     const [searchResults,setSearchResults] = useState([])
-    const [suggestions,setSuggestions] = useState([])
+    // matches: every result for the current query (vocab-filtered, sorted); only the first `resultLimit` are rendered
+    const RESULT_BATCH = 50
+    const [matches, setMatches] = useState([])
+    const [resultLimit, setResultLimit] = useState(RESULT_BATCH)
+    const suggestions = useMemo(() => matches.slice(0, resultLimit), [matches, resultLimit])
+    const [query, setQuery] = useState('')                  // text in the box (shows the clear button)
+    const [searchedQuery, setSearchedQuery] = useState('')  // query the current results are for
+    const [activeIndex, setActiveIndex] = useState(-1)      // keyboard-highlighted result
     const [prevSearch,setPrevSearch] = useState()
     const [showFilter, setShowFilter] = useState(false)
     const [jsonInput, setJsonInput] = useState("")
     const [text,setText] = useState('')
     const navigate = useNavigate()
     const fileInputRef = useRef(null);
+
+    // LANDING: no root yet -> the search sits in the middle of the page
+    // STAGING (landing and header): clicking a result stages it as a chip; a button then loads / adds the staged concepts
+    const landing = !root
+    const [pendingConcepts, setPendingConcepts] = useState([])
+    const [chipsHeight, setChipsHeight] = useState(0)
+    const chipsRef = useRef(null)
+    const chipsListRef = useRef(null)
+    const [chipsFade, setChipsFade] = useState(false)   // more chips below the visible rows
+    function updateChipsFade() {
+        const el = chipsListRef.current
+        setChipsFade(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > 1)
+    }
+    // staged chips are cleared whenever the set changes (loading it, or going back to the landing page)
+    useEffect(() => { setPendingConcepts([]) }, [root])
+    // the search is always open on the landing page
+    useEffect(() => { if (landing) setExpandedSearch(true) }, [landing])
+    // push the results dropdown below the chips
+    useLayoutEffect(() => {
+        setChipsHeight(chipsRef.current && pendingConcepts.length > 0 ? chipsRef.current.offsetHeight + 6 : 0)
+        updateChipsFade()
+    }, [pendingConcepts, landing, expandedSearch])
+    // chips and the load/add button only show while the search is open
+    const showStaging = expandedSearch && pendingConcepts.length > 0
+
+    function togglePending(d) {
+        setPendingConcepts(prev => prev.some(p => p.concept_id === d.concept_id)
+            ? prev.filter(p => p.concept_id !== d.concept_id)
+            : [...prev, d])
+    }
+    function loadPending() {
+        if (pendingConcepts.length === 0) return
+        setRefresh(true)
+        setLoading(true)
+        // leave out concepts the API couldn't find, so adding to a set with missing concepts doesn't fail again
+        const rootIds = root ? root.split(',').filter(id => !missingConcepts.includes(Number(id))) : []
+        if (missingConcepts.length > 0) setExpression(prev => prev.filter(e => !missingConcepts.includes(Number(e.name))))
+        const newIds = pendingConcepts.map(p => p.concept_id.toString()).filter(id => !rootIds.includes(id))
+        navigate(`/${[...rootIds, ...newIds].join(',')}`)
+    }
 
     // COUNT TYPE: toggle, or a dropdown when the expanded search would be narrower than MIN_SEARCH_WIDTH
     const MIN_SEARCH_WIDTH = 500
@@ -162,15 +212,16 @@ function Header (props) {
         const input = rawInput.toLowerCase()
 
         if (!input) {
-            d3.select('#searchConcept').style('border', 'none')
+            d3.select('#input-container').classed('searching', false)
             d3.select('#suggestions-container').style('visibility', 'hidden');
-            setSuggestions([])
+            setMatches([])
             setSearchResults([])
             setPrevSearch('')
+            setSearchedQuery('')
             return
         }
 
-        d3.select('#searchConcept').style('border', '1px solid #7728ED');
+        d3.select('#input-container').classed('searching', true)   // purple outline around the whole bar
 
         const base =
             input.startsWith(prevSearch) && searchResults.length
@@ -185,19 +236,21 @@ function Header (props) {
             : [...results]
 
         sortSearchResults(vocabFiltered, input)
-        setSuggestions(vocabFiltered.slice(0, 50))
+        setMatches(vocabFiltered)
+        setResultLimit(RESULT_BATCH)
         setPrevSearch(rawInput)
+        setSearchedQuery(rawInput)
     }
 
     useEffect(() => {
         function handleDocumentClick(e) {
             const input = document.getElementById('input-container')
             const filter = document.getElementById('search-filter-container')
-            if (input && filter) {
-                const inputs = document.querySelectorAll('.name-container')
-                const clickedInsideInputs = Array.from(inputs).some(el => el.contains(e.target))
-                if ((!input.contains(e.target) && !filter.contains(e.target)) || clickedInsideInputs) {
-                    d3.select('#searchConcept').style('border', 'none')
+            // a removed chip is detached by the time this runs: treat it as an inside click
+            if (input && filter && e.target.isConnected) {
+                // clicking a result stages it, so the dropdown stays open
+                if (!input.contains(e.target) && !filter.contains(e.target)) {
+                    d3.select('#input-container').classed('searching', false)
                     d3.select('#suggestions-container').style('visibility', 'hidden')
                     setRefresh(prev => prev ? false : prev)
                     setShowFilter(prev => prev ? false : prev)
@@ -228,220 +281,113 @@ function Header (props) {
     }, [])
 
     useEffect(() => {
-        if (suggestions.length > 0) {
+        if (searchedQuery) {
             const vocabFiltered = searchResults.filter(d => (searchFilter === undefined || searchFilter.length === 0) || searchFilter.includes(d.vocabulary_id))
             const input = inputRef.current ? inputRef.current.value.toLowerCase() : ''
             if (input) sortSearchResults(vocabFiltered, input)
-            setSuggestions(vocabFiltered.slice(0,50))
+            setMatches(vocabFiltered)
+            setResultLimit(RESULT_BATCH)
         }
     },[searchFilter])
 
+    // row click, (+) Add and Enter all toggle the concept's selection; concepts already in the set can't be selected
+    function selectResult(d) {
+        const rootIds = root ? root.split(',').map(Number) : []
+        if (!rootIds.includes(d.concept_id)) togglePending(d)
+    }
+
+    // result rows: name on the first line, code · id · vocabulary on the second, and an Add / Selected / In set button
     useEffect(() => {
-        if (root && root !== '') d3.select('#searchConcept').style('padding-left','115px')
-        else d3.select('#searchConcept').style('padding-left','40px')
-        d3.select('#suggestions-container').selectAll('.suggestion').data(suggestions, d => d.concept_id)
+        const rootIds = root ? root.split(',').map(Number) : []
+        const pendingIds = pendingConcepts.map(p => p.concept_id)
+        const state = d => rootIds.includes(d.concept_id) ? 'in-set' : pendingIds.includes(d.concept_id) ? 'selected' : 'add'
+        const btnHtml = {
+            'add': '<i class="fa-solid fa-plus"></i>Add to Set',
+            'selected': '<i class="fa-solid fa-check"></i>Added',
+            'in-set': '<i class="fa-solid fa-check"></i>In Set',
+        }
+        d3.select('#searchConcept').style('padding-left','40px')
+        d3.select('#suggestions-list').selectAll('.suggestion').data(suggestions, d => d.concept_id)
             .join(enter => {
-                const div = enter.append('div')
+                const row = enter.append('div')
                     .classed('suggestion',true)
                     .attr('id', d => 'suggestion-'+d.concept_id)
-                const nameContaner = div.append('div')
-                    .classed('name-container',true)
-                    .style('width','80%')
-                    .style('cursor', d => !root.split(',').map(Number).includes(d.concept_id) ? 'pointer' : 'auto')
-                    .on('mouseover',(e,d)=>{
-                        if (!root.split(',').map(Number).includes(d.concept_id)) {
-                            d3.select('#suggestion-'+d.concept_id).style('background-color','#e8e8e880')
-                            d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#36126d')
-                            d3.select('#cs-btn-i-'+d.concept_id).style('color','white')
-                            d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',500).style('color','#36126d')    
-                        }
-                    })
-                    .on('mouseout',(e,d)=>{
-                        if (!root.split(',').map(Number).includes(d.concept_id)) {
-                            d3.select('#suggestion-'+d.concept_id).style('background-color','transparent')
-                            d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#e8e8e8')
-                            d3.select('#cs-btn-i-'+d.concept_id).style('color','#36126d')
-                            d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',400).style('color','#4c4c4c')    
-                        }
-                    })
-                    .on('click', (e,d) => {
-                        setRefresh(true)
-                        // setIsConceptSet(true)
-                        if (root && root !== d.concept_id.toString() && !root.split(',').map(Number).includes(d.concept_id)) {
-                            setLoading(true)
-                            navigate(`/${root+','+d.concept_id}`)
-                        }
-                        else {
-                            setLoading(true)
-                            navigate(`/${d.concept_id}`)
-                        }
-                    })
-                const name = nameContaner.append('p')
-                    .style('padding-top','6px')
-                name.append('span')
-                    .classed('suggestion-name conceptName',true)
-                    .style('font-size','12px')
-                    .html(d => d.concept_name)
-                name.append('span')
-                    .classed('suggestion-vocab conceptVocab',true)
-                    .style('margin-left','6px')
-                    .style('color','#36126d')
-                    .style('font-size','11px')
-                    .html(d => d.vocabulary_id)   
-                const codes = nameContaner.append('p')
-                    .classed('conceptCode',true)
-                    .style('font-size','11px')
-                    .style('padding-top','2px')
-                    .style('padding-bottom','6px')
-                    // .style('opacity','0.4')
-                codes.append('span')
-                    .html('Code: ')  
-                    .style('font-weight',400)
-                    .style('opacity',0.7)
-                codes.append('span')
-                    .classed('suggestion-code num',true)
-                    .html(d => d.concept_code)  
-                    .style('margin-right','6px')
-                codes.append('span')
-                    .html('Id: ')  
-                    .style('font-weight',400)
-                    .style('opacity',0.7)
-                codes.append('span')
-                    .classed('suggestion-id num',true)
-                    .html(d => d.concept_id)  
-                const btnContainer = div.append('div')
-                    .style('display','flex')
-                    .style('justify-content','flex-end')
-                    .style('width','100px')
-                    .style('margin-right','15px')
-                const btn = btnContainer.append('div')
-                    .classed('cs-btn-container',true)
-                    .attr('id',d => 'cs-btn-container-'+d.concept_id)
-                    .style('width', '18px')
-                    .style('height', '18px')
-                    .style('cursor','pointer')   
-                    .style('border-radius','50%') 
-                    .style('background-color','#f0f0f0')
-                    .style('display', d => root.split(',').map(Number).includes(d.concept_id) ? 'none' : 'flex')
-                    .style('align-items','center')
-                    .style('justify-content','center')
-                    .on('mouseover',(e,d)=>{
-                        d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#36126d')
-                        d3.select('#cs-btn-i-'+d.concept_id).style('color','white')
-                        d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',500).style('color','#36126d')
-                    })
-                    .on('mouseout',(e,d)=>{
-                        d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#f0f0f0')
-                        d3.select('#cs-btn-i-'+d.concept_id).style('color','#36126d')
-                        d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',400).style('color','#4c4c4c9')
-                    })
-                    .on('click',(e,d)=>{
-                        setRefresh(false)
-                        // setIsConceptSet(true)
-                        if (root && root !== d.concept_id.toString() && !root.split(',').map(Number).includes(d.concept_id)) {
-                            setLoading(true)
-                            navigate(`/${root+','+d.concept_id}`)
-                        }
-                        else {
-                            setLoading(true)
-                            navigate(`/${d.concept_id}`)
-                        }
-                    })
-                btn.append('i')
-                    .classed('cs-btn-i',true)
-                    .style('color','#36126d')
-                    .classed('fa-solid fa-plus icon',true)
-                    .attr('id',d => 'cs-btn-i-'+d.concept_id)
-                    .style('opacity',1)
-                btnContainer.append('p')    
-                    .classed('cs-btn-label',true)
-                    .attr('id',d => 'cs-btn-label-'+d.concept_id)
-                    .html(d => root.split(',').map(Number).includes(d.concept_id) ? 'Added' : 'Concept set')
-                    .style('margin-top','3px')
-                    .style('font-style', d => root.split(',').map(Number).includes(d.concept_id) ? 'italic' : 'normal')
-                    .style("margin-left",'6px')
-                    .style('padding','0')
-                    .style('font-weight', d => root.split(',').map(Number).includes(d.concept_id) ? 500 : 400)
-            },update => {
-                update.selectAll('.suggestion-name')
-                    .html(d => d.concept_name)  
-                update.selectAll('.suggestion-vocab')
-                    .html(d => d.vocabulary_id)  
-                update.selectAll('.suggestion-code')
-                    .html(d => d.concept_code)  
-                update.selectAll('.suggestion-id')
-                    .html(d => d.concept_id)   
-                update.selectAll('.name-container') 
-                    .style('cursor',d => !root.split(',').map(Number).includes(d.concept_id) ? 'pointer' : 'auto')
-                    .on('mouseover',(e,d)=>{
-                        if (!root.split(',').map(Number).includes(d.concept_id)) {
-                            d3.select('#suggestion-'+d.concept_id).style('background-color','#e8e8e880')
-                            d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#36126d')
-                            d3.select('#cs-btn-i-'+d.concept_id).style('color','white')
-                            d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',500).style('color','#36126d')    
-                        }
-                    })
-                    .on('mouseout',(e,d)=>{
-                        if (!root.split(',').map(Number).includes(d.concept_id)) {
-                            d3.select('#suggestion-'+d.concept_id).style('background-color','transparent')
-                            d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#e8e8e8')
-                            d3.select('#cs-btn-i-'+d.concept_id).style('color','#36126d')
-                            d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',400).style('color','#4c4c4c9')    
-                        }
-                    })
-                    .on('click', (e,d) => {
-                        setRefresh(true)
-                        // setIsConceptSet(true)
-                        if (root && root !== d.concept_id.toString() && !root.split(',').map(Number).includes(d.concept_id)) {
-                            setLoading(true)
-                            navigate(`/${root+','+d.concept_id}`)
-                        }
-                        else {
-                            setLoading(true)
-                            navigate(`/${d.concept_id}`)
-                        }
-                    })
-                update.selectAll('.cs-btn-container')
-                    .style('background-color','#f0f0f0')
-                    .style('display', d => root.split(',').map(Number).includes(d.concept_id) ? 'none' : 'flex')
-                    .on('mouseover',(e,d)=>{
-                        d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#36126d')
-                        d3.select('#cs-btn-i-'+d.concept_id).style('color','white')
-                        d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',500).style('color','#36126d')
-                    })
-                    .on('mouseout',(e,d)=>{
-                        d3.select('#cs-btn-container-'+d.concept_id).style('background-color','#f0f0f0')
-                        d3.select('#cs-btn-i-'+d.concept_id).style('color','#36126d')
-                        d3.select('#cs-btn-label-'+d.concept_id).style('font-weight',400).style('color','#4c4c4c9')
-                    })
-                    .on('click',(e,d)=>{
-                        setRefresh(false)
-                        if (root && root !== d.concept_id.toString() && !root.split(',').map(Number).includes(d.concept_id)) {
-                            setLoading(true)
-                            navigate(`/${root+','+d.concept_id}`)
-                        }
-                        else {
-                            setLoading(true)
-                            navigate(`/${d.concept_id}`)
-                        }
-                    })
-                update.selectAll('.cs-btn-i')
-                    .style('color','#36126d')
-                update.selectAll('.cs-btn-label')
-                    .html(d => root.split(',').map(Number).includes(d.concept_id) ? 'Added' : 'Concept set')
-                    .style('font-style', d => root.split(',').map(Number).includes(d.concept_id) ? 'italic' : 'normal')
-                    .style('font-weight', d => root.split(',').map(Number).includes(d.concept_id) ? 500 : 400)
-            },exit => exit.remove())  
-    }, [suggestions,root])
+                const text = row.append('div').classed('name-container',true)
+                text.append('p').classed('suggestion-name',true).text(d => d.concept_name)
+                const meta = text.append('p').classed('suggestion-meta',true)
+                meta.append('span').classed('suggestion-label',true).text('Code:')
+                meta.append('span').classed('num',true).text(d => d.concept_code)
+                meta.append('span').classed('suggestion-sep',true)
+                meta.append('span').classed('suggestion-label',true).text('Id:')
+                meta.append('span').classed('num',true).text(d => d.concept_id)
+                meta.append('span').classed('suggestion-sep',true)
+                meta.append('span').classed('suggestion-label',true).text('Vocabulary:')
+                meta.append('span').text(d => d.vocabulary_id)
+                row.append('div').classed('cs-btn',true)
+                return row
+            })
+            .attr('class', d => `suggestion ${state(d)}`)
+            .attr('title', d => state(d) === 'in-set' ? 'Already in the concept set' : null)
+            .on('click', (e,d) => selectResult(d))
+            .select('.cs-btn')
+                .attr('class', d => `cs-btn ${state(d)}`)
+                .html(d => btnHtml[state(d)])
+    }, [suggestions,root,pendingConcepts])
 
+    // keyboard highlight
+    useEffect(() => { setActiveIndex(-1) }, [matches])
+    useEffect(() => {
+        const rows = d3.select('#suggestions-list').selectAll('.suggestion')
+        rows.classed('active', (d,i) => i === activeIndex)
+        const el = rows.nodes()[activeIndex]
+        if (el) el.scrollIntoView({ block: 'nearest' })
+    }, [activeIndex, suggestions, pendingConcepts, root])   // the rows effect resets row classes on these too
+
+    function handleSearchKeyDown(e) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (suggestions.length === 0) return
+            e.preventDefault()
+            d3.select('#suggestions-container').style('visibility','visible')
+            setActiveIndex(i => e.key === 'ArrowDown' ? Math.min(i + 1, suggestions.length - 1) : Math.max(i - 1, 0))
+        } else if (e.key === 'Enter') {
+            e.preventDefault()
+            if (activeIndex >= 0 && suggestions[activeIndex]) selectResult(suggestions[activeIndex])
+        } else if (e.key === 'Escape') {
+            d3.select('#suggestions-container').style('visibility','hidden')
+            setActiveIndex(-1)
+        }
+    }
+
+    function clearSearch() {
+        inputRef.current.value = ''
+        setQuery('')
+        handleChange()
+        inputRef.current.focus()
+    }
+
+    // dropdown is open whenever there's a searched query (it also shows "0 results")
     useEffect(()=>{
-        if (suggestions.length > 0) d3.select('#suggestions-container').style('visibility','visible').style('height', (suggestions.length*50)+'px')
-        else d3.select('#suggestions-container').style('visibility','hidden')     
-    }, [suggestions])
+        d3.select('#suggestions-container').style('visibility', searchedQuery ? 'visible' : 'hidden')
+    }, [suggestions, searchedQuery])
+
+    // keep the results dropdown inside the window: at most 300px, less if there isn't that much room below it
+    useEffect(() => {
+        const fit = () => {
+            const input = document.getElementById('input-container')
+            if (!input) return
+            const top = input.getBoundingClientRect().top + 45 + chipsHeight
+            const available = window.innerHeight - top - 16
+            d3.select('#suggestions-container').style('max-height', Math.max(120, Math.min(300, available)) + 'px')
+        }
+        fit()
+        window.addEventListener('resize', fit)
+        return () => window.removeEventListener('resize', fit)
+    }, [chipsHeight, suggestions, landing])
 
     useEffect(() => {
         inputRef.current.value = ''
-        d3.select('#searchConcept').style('border','none')
+        setQuery('')
+        d3.select('#input-container').classed('searching', false)
         if (refresh) setExpandedSearch(false)
         // else setExpandedSearch(true)
     }, [refresh])
@@ -457,8 +403,8 @@ function Header (props) {
                     .style("height",'24px')
                 container.append('div') 
                     .classed('vocab-check-box checkBox flex',true)
-                    .style('background-color',d => searchFilter.includes(d) ? '#36125d' : 'transparent')
-                    .style('border', d => searchFilter.includes(d) ? '1px solid #36125d' : '1px solid #cccccc')
+                    .style('background-color',d => searchFilter.includes(d) ? '#1d1d23' : 'transparent')
+                    .style('border', d => searchFilter.includes(d) ? '1px solid #1d1d23' : '1px solid #cccccc')
                     .on('click', (e,d) => {
                         if (!searchFilter.includes(d)) setSearchFilter(prev => [...prev, d])
                         else {
@@ -470,12 +416,12 @@ function Header (props) {
                     .classed('vocab-p',true)
                     .style('width','100%')
                     .style('font-weight', d => searchFilter.includes(d) ? 500 : 400)
-                    .style('color', d => searchFilter.includes(d) ? '#36126d' : '#9597a6')
+                    .style('color', d => searchFilter.includes(d) ? '#1d1d23' : '#565867')
                     .html(d => d)
             },update =>{
                 update.select('.vocab-check-box')
-                    .style('background-color',d => searchFilter.includes(d) ? '#36125d' : 'transparent')
-                    .style('border', d => searchFilter.includes(d) ? '1px solid #36125d' : '1px solid #cccccc')
+                    .style('background-color',d => searchFilter.includes(d) ? '#1d1d23' : 'transparent')
+                    .style('border', d => searchFilter.includes(d) ? '1px solid #1d1d23' : '1px solid #cccccc')
                     .on('click', (e,d) => {
                         if (!searchFilter.includes(d)) setSearchFilter(prev => [...prev, d])
                         else {
@@ -485,7 +431,7 @@ function Header (props) {
                     })
                 update.select('.vocab-p')
                     .style('font-weight', d => searchFilter.includes(d) ? 500 : 400)
-                    .style('color', d => searchFilter.includes(d) ? '#36126d' : '#9597a6')
+                    .style('color', d => searchFilter.includes(d) ? '#1d1d23' : '#565867')
                     .html(d => d)
             })
     },[allVocabularies,searchFilter])
@@ -496,30 +442,66 @@ function Header (props) {
             d3.select('#searchConcept').transition().style('display','block')
         }
         else {
-            d3.select('#input-container').transition().style('width','42px')
+            // collapsed: just the icon, or the icon plus Clear set when a set is loaded (sized by its content)
+            if (root) d3.select('#input-container').interrupt().style('width', null)
+            else d3.select('#input-container').transition().style('width','42px')
             d3.select('#searchConcept').transition().style('display','none')
             d3.select('#searchBtn').style('opacity',0.5)
             inputRef.current.value = ''
+            // close the results dropdown and vocabulary filter too (the search button is inside the
+            // input container, so the click-outside handler doesn't close them)
+            d3.select('#input-container').classed('searching', false)
+            d3.select('#suggestions-container').style('visibility','hidden')
+            setMatches([])
+            setSearchResults([])
+            setPrevSearch('')
+            setSearchedQuery('')
+            setQuery('')
+            setShowFilter(false)
         }
-    },[expandedSearch])
+    },[expandedSearch, root])
 
-    // switch the count toggle to a dropdown when the expanded search has less than MIN_SEARCH_WIDTH
+    // switch the count toggle to a dropdown when
+    //   - expanded search: the search would be narrower than MIN_SEARCH_WIDTH
+    //   - collapsed search: the header items don't fit in the header
     useEffect(() => {
         const searchEl = document.getElementById('search-container')
         const headerEl = document.getElementById('header')
         if (!searchEl || !headerEl) return
+        const recordToggleWidth = () => {
+            const toggleEl = document.getElementById('counts-toggle')
+            if (toggleEl && toggleEl.offsetWidth > 0) countsToggleWidthRef.current = toggleEl.offsetWidth
+        }
+        const dropdownWidth = () => countsDropdownRef.current ? countsDropdownRef.current.offsetWidth : 0
         const check = () => {
-            if (!expandedSearch) { setCompactCounts(false); return }
-            const searchWidth = searchEl.getBoundingClientRect().width
+            if (!expandedSearch) {
+                // width the header's in-flow items need (overlays and popups are absolute/fixed, so skipped)
+                const hs = getComputedStyle(headerEl)
+                const items = [...headerEl.children].filter(el => {
+                    const cs = getComputedStyle(el)
+                    return cs.display !== 'none' && cs.position !== 'absolute' && cs.position !== 'fixed'
+                })
+                const needed = items.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0)
+                    + (parseFloat(hs.columnGap) || 0) * Math.max(0, items.length - 1)
+                    + parseFloat(hs.paddingLeft) + parseFloat(hs.paddingRight)
+                const available = headerEl.clientWidth
+                setCompactCounts(compact => {
+                    if (!compact) { recordToggleWidth(); return needed > available }
+                    // compact: only go back if everything still fits once the full toggle returns
+                    return needed - dropdownWidth() + countsToggleWidthRef.current > available
+                })
+                return
+            }
+            // Add to Set and the in-bar actions (clear search, Filter, Clear set) take their width from the text box
+            const extraWidth = ['load-viz-btn', 'search-actions'].reduce((sum, id) => {
+                const el = document.getElementById(id)
+                return el ? sum + el.offsetWidth + parseFloat(getComputedStyle(el).marginLeft) : sum
+            }, 0)
+            const searchWidth = searchEl.getBoundingClientRect().width - extraWidth
             setCompactCounts(compact => {
-                if (!compact) {
-                    const toggleEl = document.getElementById('counts-toggle')
-                    if (toggleEl && toggleEl.offsetWidth > 0) countsToggleWidthRef.current = toggleEl.offsetWidth
-                    return searchWidth < MIN_SEARCH_WIDTH
-                }
+                if (!compact) { recordToggleWidth(); return searchWidth < MIN_SEARCH_WIDTH }
                 // compact: only go back if the search would still have room once the full toggle returns
-                const dropdownWidth = countsDropdownRef.current ? countsDropdownRef.current.offsetWidth : 0
-                const widthWithToggle = searchWidth - (countsToggleWidthRef.current - dropdownWidth)
+                const widthWithToggle = searchWidth - (countsToggleWidthRef.current - dropdownWidth())
                 return widthWithToggle < MIN_SEARCH_WIDTH
             })
         }
@@ -528,7 +510,7 @@ function Header (props) {
         observer.observe(headerEl)
         observer.observe(searchEl)
         return () => observer.disconnect()
-    }, [expandedSearch, root, nodes, isMeasurement])
+    }, [expandedSearch, root, nodes, isMeasurement, showStaging])
 
     // close the count dropdown on outside click, or when it is no longer shown
     useEffect(() => {
@@ -539,6 +521,20 @@ function Header (props) {
         return () => document.removeEventListener('mousedown', onDown)
     }, [compactCounts, countsDropdownOpen])
 
+    // header toggles: position the sliders whenever they're (re)shown or their value changes
+    const countOrder = ['record', 'person', 'prevalence', 'incidence', 'measurement']
+    useLayoutEffect(() => {
+        const place = () => {
+            moveSlider(relationship === 'mappings' ? 1 : 0, 100, 'relationship')
+            moveSlider(Math.max(0, countOrder.indexOf(countType)), 100, 'counts')
+        }
+        place()
+        // tabs can still change size after this (fonts loading, header layout), so follow their size too
+        const observer = new ResizeObserver(place)
+        ;['relationship-toggle', 'counts-toggle'].forEach(id => { const el = document.getElementById(id); if (el) observer.observe(el) })
+        return () => observer.disconnect()
+    }, [relationship, countType, compactCounts, isMeasurement, root, nodes.length > 0])
+
     function selectCountType(value) {
         const index = countOptions.findIndex(o => o.value === value)
         setCountType(value)
@@ -548,38 +544,89 @@ function Header (props) {
 
     return (
         <div id = "header">
-            <div id = 'header-title'><img id = 'finnGen-logo' src={finngen} alt="FinnGen logo"/></div>
+            <div id = 'header-title'><img id = 'finnGen-logo' src={finngen} alt="FinnGen logo" title = "Start over" role = "link" onClick = {() => navigate('/')}/></div>
             
-            <div id = 'search-container'>
-                <div className = {`${!expandedSearch ? "searchAsBtn" : ""}`} id = "input-container" onClick = {() => {if(!expandedSearch) setExpandedSearch(true)}} style = {{opacity: conceptList.length > 0 || root ? 1 : 0.3, pointerEvents: conceptList.length > 0 ? 'all' : 'none', transition: '0.5s opacity'}}>
+            <div id = 'search-container' className = {landing ? 'landing' : ''}>
+                {landing && <img id = 'landing-logo' src={finngenMark} alt="FinnGen logo"/>}
+                <div className = {`${!expandedSearch ? "searchAsBtn" : ""} ${!expandedSearch && root ? "has-set" : ""} ${conceptList.length > 0 ? "search-ready" : ""}`} id = "input-container" onClick = {() => {if(!expandedSearch) setExpandedSearch(true)}} style = {{opacity: conceptList.length > 0 || root ? 1 : 0.3, pointerEvents: conceptList.length > 0 ? 'all' : 'none', transition: '0.5s opacity'}}>
                     <textarea
                         ref={inputRef}
                         id="searchConcept"
                         aria-label="Search concepts by code, id, or name"
                         placeholder= {expandedSearch || !root || loading ? "Search by concept code, id, or name" : ''}
-                        onClick = {() => {setRefresh(false);d3.select('#searchBtn').style('opacity',1)}}
-                        onChange = {() => {
+                        onClick = {() => {
+                            setRefresh(false)
+                            d3.select('#searchBtn').style('opacity',1)
+                            if (searchedQuery) d3.select('#suggestions-container').style('visibility','visible')
+                        }}
+                        onChange = {(e) => {
+                            setQuery(e.target.value)
                             const timeout = setTimeout(() => {
                                 handleChange()
                             }, 500)
                             return () => clearTimeout(timeout)
                         }}
-                        onKeyDown = {(e) => {if (e.key === 'Enter') e.preventDefault()}}
+                        onKeyDown = {handleSearchKeyDown}
                     />
 
-                    <FontAwesomeIcon className = {`fa-search btn ${!expandedSearch ? "searchAsBtnColor" : ""}`} id = "searchBtn" role = "button" aria-label = "Search" aria-hidden = {false} icon={faSearch} onClick = {() => setExpandedSearch(!expandedSearch)}></FontAwesomeIcon>
+                    <FontAwesomeIcon className = {`fa-search btn ${!expandedSearch ? "searchAsBtnColor" : ""}`} id = "searchBtn" role = "button" aria-label = "Search" aria-hidden = {false} icon={faSearch} onClick = {() => {if (!landing) setExpandedSearch(!expandedSearch)}}></FontAwesomeIcon>
                     
-                    <div onMouseEnter = {()=>d3.select('#clear-set-icon').style('color','#848698')} onMouseLeave = {()=>d3.select('#clear-set-icon').style('color','#b2b2c3')} onClick = {()=>{navigate(``)}} style = {{display: !root || !expandedSearch ? 'none' : 'flex',backgroundColor:'transparent'}} className = 'btn greyBtn flex' id = "clear-concept-set">
-                        <p style = {{margin:0}}>Clear Set</p>
-                        <FontAwesomeIcon className = "icon" id = "clear-set-icon" icon={faX} />
-                    </div>
 
                     {/* <div class = "scroll-container" id = "search-root-container" style = {{display: refresh && !loading ? 'flex' : 'none'}}></div> */}
                     
-                    <div className="dropdown-content dropShadow" id = "suggestions-container"></div>
-                    
-                    <div onClick = {()=>setShowFilter(!showFilter)} onMouseOver={()=>d3.select('#filter-search').style('color','#36126d')} onMouseOut={()=>d3.select('#filter-search').style('color',()=>searchFilter.length > 0 || showFilter ? '#36126d' : '#9597a6')} style = {{display: !expandedSearch ? 'none' : 'block', fontWeight: searchFilter.length > 0 ? 500 : 400, color: searchFilter.length > 0 || showFilter ? '#36126d' : '#9597a6'}} className = "btn" id = "filter-search">Filter</div>
+                    {showStaging && <div id = "pending-chips" ref = {chipsRef}>
+                        {pendingConcepts.length > 1 && <div id = "pending-summary">
+                            <span>{pendingConcepts.length} added</span>
+                            {/* <span className = "pending-summary-dot">·</span> */}
+                            <span className = "btn textBtn" id = "clear-pending" role = "button" onClick = {() => setPendingConcepts([])}>Clear all</span>
+                        </div>}
+                        <div id = "pending-chips-list" className = {chipsFade ? 'fade' : ''} ref = {chipsListRef} onScroll = {updateChipsFade}>
+                        {pendingConcepts.map(p => (
+                            <div key = {p.concept_id} className = "pending-chip btn" role = "button" title = "Remove" onClick = {() => togglePending(p)}>
+                                <span className = "label-text selectedText">{p.concept_name}</span>
+                                <span className = "label-code num">{p.concept_code}</span>
+                                <span className = "label-vocab">{p.vocabulary_id}</span>
+                                <FontAwesomeIcon className = "pending-chip-x" icon={faX} />
+                            </div>
+                        ))}
+                        </div>
+                    </div>}
+
+                    <div className="dropdown-content dropShadow" id = "suggestions-container" style = {{top: 45 + chipsHeight}}>
+                        <div id = "suggestions-header">
+                            <span>{matches.length.toLocaleString()} result{matches.length === 1 ? '' : 's'} for “{searchedQuery}”</span>
+                            {/* <span>↑↓ to move · Enter to select</span> */}
+                        </div>
+                        <div id = "suggestions-list"></div>
+                        {matches.length > suggestions.length && <div id = "suggestions-footer">
+                            <span className = "btn" id = "show-more-results" role = "button" onClick = {() => setResultLimit(l => l + RESULT_BATCH)}>Show more results</span>
+                            <span>Showing {suggestions.length.toLocaleString()} of {matches.length.toLocaleString()}</span>
+                        </div>}
+                    </div>
+
+                    {/* clear search · Filter · Clear set (collapsed: only Clear set, when a set is loaded) */}
+                    <div id = "search-actions" style = {{display: expandedSearch || root ? 'flex' : 'none'}}>
+                        {expandedSearch && <>
+                        <div className = "btn" id = "clear-search-btn" role = "button" aria-label = "Clear search" title = "Clear search"
+                            style = {{visibility: query ? 'visible' : 'hidden'}} onClick = {clearSearch}>
+                            <FontAwesomeIcon icon={faX} />
+                        </div>
+                        <div className = "search-divider"></div>
+                        <div className = {`btn search-action-btn ${searchFilter.length > 0 || showFilter ? 'active' : ''}`} id = "filter-search" role = "button"
+                            title = {searchFilter.length > 0 ? searchFilter.join(', ') : 'Filter by vocabulary'}
+                            onClick = {() => setShowFilter(!showFilter)}>
+                            <FontAwesomeIcon icon={faSliders} />Filter
+                        </div>
+                        </>}
+                        {!landing && <>
+                            <div className = "search-divider"></div>
+                            <div className = "btn search-action-btn" id = "clear-set-btn" role = "button" title = "Clear the concept set and start over" onClick = {(e) => {e.stopPropagation(); navigate('/')}}>
+                                Clear Set<FontAwesomeIcon className = "clear-set-x" icon={faX} />
+                            </div>
+                        </>}
+                    </div>
                 </div>   
+                {showStaging && <button className = "btn mainBtn" id = "load-viz-btn" onClick = {loadPending}>{landing ? 'Load Visualization' : 'Add to Set'}</button>}
                 <button className = "btn mainBtn highlight" id = "upload-btn" onClick={()=>d3.select('#json-overlay').style('display','flex')}>Paste Concept Set</button>
                 <div className = "dropShadow" id = "search-filter-container" style = {{display:showFilter ? 'flex' : 'none', flexDirection:'column',alignItems:'flex-start',justifyContent:'center',zIndex:3000}}>
                     <div style = {{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
@@ -587,7 +634,7 @@ function Header (props) {
                         <div className = "btn textBtn" onClick = {() => setSearchFilter([])} style = {{display: searchFilter.length > 0 ? 'block' : 'none'}}>Clear</div> 
                     </div>
                     <div style = {{display:'flex',flexWrap:'wrap',maxWidth:'100%'}} id = "search-filters"></div>
-                    {/* <div className = "btn greyBtn" onClick = {() => setShowFilter(false)} style = {{backgroundColor:searchFilter.length > 0 ? '#e8e8e8' : 'transparent',color:searchFilter.length > 0 ? '#36126d' : '#4c4c4c9',alignSelf:'flex-end'}}>Confirm</div> */}
+                    {/* <div className = "btn greyBtn" onClick = {() => setShowFilter(false)} style = {{backgroundColor:searchFilter.length > 0 ? '#e8e8e8' : 'transparent',color:searchFilter.length > 0 ? '#1d1d23' : '#4c4c4c9',alignSelf:'flex-end'}}>Confirm</div> */}
                 </div> 
             </div>
             
@@ -597,20 +644,20 @@ function Header (props) {
                 <div className = 'toggle' id = "relationship-toggle">
                     <div className = 'mainBtn slider' id='slider-relationship'>''</div>
 
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {relationship === 'descendants'} id = 'descendants-toggle' onClick={() => {setRelationship('descendants');moveSlider(0,100,'relationship');updateInclusions('descendants',countType,true)}} style = {{fontWeight:relationship === 'descendants' ? 500 : 400,color:relationship === 'descendants' ? '#36126d' : '#9597a6'}}>Descendants</div>
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {relationship === 'mappings'} id = 'mappings-toggle' onClick={() => {setRelationship('mappings');moveSlider(1,100,'relationship');updateInclusions('mappings',countType,true)}} style = {{fontWeight:relationship === 'mappings' ? 500 : 400,color:relationship === 'mappings' ? '#36126d' : '#9597a6'}}>Mappings</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {relationship === 'descendants'} id = 'descendants-toggle' onClick={() => {setRelationship('descendants');moveSlider(0,100,'relationship');updateInclusions('descendants',countType,true)}} style = {{fontWeight:relationship === 'descendants' ? 500 : 400,color:relationship === 'descendants' ? '#1d1d23' : '#565867'}}>Descendants</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {relationship === 'mappings'} id = 'mappings-toggle' onClick={() => {setRelationship('mappings');moveSlider(1,100,'relationship');updateInclusions('mappings',countType,true)}} style = {{fontWeight:relationship === 'mappings' ? 500 : 400,color:relationship === 'mappings' ? '#1d1d23' : '#565867'}}>Mappings</div>
                 </div>
                 {compactCounts && (
                     <div className = 'dropdownContainer' id = 'counts-dropdown' ref = {countsDropdownRef} style = {{flexGrow:0,fontSize:10}}>
                         <div className = 'dropdownHeader btn' id = 'header-counts' style = {{overflow:'hidden'}} onClick = {() => setCountsDropdownOpen(!countsDropdownOpen)}>
-                            <p className = 'dropdownTitle' style = {{color:'#36126d',whiteSpace:'nowrap'}}>{(countOptions.find(o => o.value === countType) || countOptions[0]).label}</p>
+                            <p className = 'dropdownTitle' style = {{color:'#1d1d23',whiteSpace:'nowrap'}}>{(countOptions.find(o => o.value === countType) || countOptions[0]).label}</p>
                             <FontAwesomeIcon className = 'dropBtn icon' icon = {countsDropdownOpen ? faCaretUp : faCaretDown}/>
                         </div>
                         <div className = 'dropdownContent dropShadow' id = 'dropdown-counts' style = {{visibility: countsDropdownOpen ? 'visible' : 'hidden', left:0}}>
                             {countOptions.filter(o => o.value !== 'measurement' || isMeasurement).map(o => (
                                 <p key = {o.value} className = 'btn counts-option' id = {o.value + '-option'} role = 'button' aria-pressed = {countType === o.value}
                                     onClick = {() => selectCountType(o.value)}
-                                    style = {{fontWeight: countType === o.value ? 500 : 400, color: countType === o.value ? '#36126d' : undefined}}>
+                                    style = {{fontWeight: countType === o.value ? 500 : 400, color: countType === o.value ? '#1d1d23' : undefined}}>
                                     {o.label}
                                 </p>
                             ))}
@@ -618,14 +665,14 @@ function Header (props) {
                     </div>
                 )}
                 {/* kept mounted (hidden) in compact mode so the slider position and element ids survive */}
-                <div className = 'toggle' id = "counts-toggle" style = {{display: compactCounts ? 'none' : 'flex'}}>
+                <div className = 'toggle' id = "counts-toggle" style = {{display: compactCounts ? 'none' : 'grid'}}>
                     <div className = 'mainBtn slider' id='slider-counts'>''</div>
 
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'record'} id = 'record-toggle' onClick={() => {setCountType('record');moveSlider(0,100,'counts')}} style = {{fontWeight:countType === 'record' ? 500 : 400,color:countType === 'record' ? '#36126d' : '#9597a6'}}>Record Counts</div>
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'person'} id = 'person-toggle' onClick={() => {setCountType('person');moveSlider(1,100,'counts')}} style = {{fontWeight:countType === 'person' ? 500 : 400,color:countType === 'person' ? '#36126d' : '#9597a6'}}>Person Counts</div>
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'prevalence'} id = 'prevalence-toggle' onClick={() => {setCountType('prevalence');moveSlider(2,100,'counts')}} style = {{fontWeight:countType === 'prevalence' ? 500 : 400,color:countType === 'prevalence' ? '#36126d' : '#9597a6'}}>Prevalence</div>
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'incidence'} id = 'incidence-toggle' onClick={() => {setCountType('incidence');moveSlider(3,100,'counts')}} style = {{fontWeight:countType === 'incidence' ? 500 : 400,color:countType === 'incidence' ? '#36126d' : '#9597a6'}}>Incidence</div>
-                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'measurement'} id = 'measurement-toggle' onClick={() => {setCountType('measurement');moveSlider(4,100,'counts')}} style = {{display: isMeasurement ? 'flex' : 'none',fontWeight:countType === 'measurement' ? 500 : 400,color:countType === 'measurement' ? '#36126d' : '#9597a6'}}>Lab Values</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'record'} id = 'record-toggle' onClick={() => {setCountType('record');moveSlider(0,100,'counts')}} style = {{fontWeight:countType === 'record' ? 500 : 400,color:countType === 'record' ? '#1d1d23' : '#565867'}}>Record Counts</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'person'} id = 'person-toggle' onClick={() => {setCountType('person');moveSlider(1,100,'counts')}} style = {{fontWeight:countType === 'person' ? 500 : 400,color:countType === 'person' ? '#1d1d23' : '#565867'}}>Person Counts</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'prevalence'} id = 'prevalence-toggle' onClick={() => {setCountType('prevalence');moveSlider(2,100,'counts')}} style = {{fontWeight:countType === 'prevalence' ? 500 : 400,color:countType === 'prevalence' ? '#1d1d23' : '#565867'}}>Prevalence</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'incidence'} id = 'incidence-toggle' onClick={() => {setCountType('incidence');moveSlider(3,100,'counts')}} style = {{fontWeight:countType === 'incidence' ? 500 : 400,color:countType === 'incidence' ? '#1d1d23' : '#565867'}}>Incidence</div>
+                    <div className = 'btn toggle-itm' role = 'button' aria-pressed = {countType === 'measurement'} id = 'measurement-toggle' onClick={() => {setCountType('measurement');moveSlider(4,100,'counts')}} style = {{display: isMeasurement ? 'flex' : 'none',fontWeight:countType === 'measurement' ? 500 : 400,color:countType === 'measurement' ? '#1d1d23' : '#565867'}}>Lab Values</div>
                 </div>
             </div>
 
@@ -643,7 +690,7 @@ function Header (props) {
                 <div className = 'flex btn' id = "api-info"
                     onMouseOver={() => d3.select('#api-popup').style('display','block')}
                     onMouseOut={() => d3.select('#api-popup').style('display','none')}
-                >i</div>    
+                ><InfoIcon /></div>    
             </div> 
 
             <div className = "dropShadow" id = "api-popup" style = {{display:'none'}}>

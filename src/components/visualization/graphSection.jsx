@@ -1,12 +1,13 @@
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faArrowLeft, faLessThanEqual } from '@fortawesome/free-solid-svg-icons'
 import { faCaretDown } from '@fortawesome/free-solid-svg-icons'
 import { faCaretUp } from '@fortawesome/free-solid-svg-icons'
+import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
 import { faCheck } from '@fortawesome/free-solid-svg-icons'
 import { faX } from '@fortawesome/free-solid-svg-icons'
-import { faMessage } from '@fortawesome/free-solid-svg-icons'
+import { createInfoIconNode } from '../infoIcon'
 import openedEye from '../../img/opened-eye.svg'
 import closedEye from '../../img/closed-eye.svg'
 import rootLineIcon from '../../img/root-line.svg'
@@ -87,6 +88,69 @@ function GraphSection (props) {
     const graphHover = props.graphHover
     const setGraphHover = props.setGraphHover
     const stackOrder = props.stackOrder
+    const rootLineFor = props.rootLineFor
+
+    // SPLIT VIEW (record counts). With AUTO_SPLIT on, 'auto' turns the split on when the largest hierarchy peaks
+    // at 10x+ the smallest; while it's off, the split is only ever turned on by the user.
+    const AUTO_SPLIT = false
+    const [splitPref, setSplitPref] = useState('auto')     // 'auto' | 'on' | 'off'
+    useEffect(() => { setSplitPref('auto') }, [rootConcepts])
+    // each root's hierarchy (itself, its descendants and their mappings) among the plotted concepts, grouped by size
+    const splitGroups = useMemo(() => {
+        if (!rootConcepts || rootConcepts.length < 2 || !fullTree.nodes || !stackData || stackData.length === 0) return null
+        const nodeMap = new Map(fullTree.nodes.map(n => [n.name, n]))
+        const keys = selectedConcepts.map(c => c.name)
+        const members = rootConcepts.map(r => {
+            const desc = new Set(nodeMap.get(r)?.descendants || [])
+            desc.add(r)
+            const mapped = new Set()
+            desc.forEach(dn => (nodeMap.get(dn)?.mappings || []).forEach(m => mapped.add(m.name ?? m)))
+            const rootKeys = keys.filter(k => desc.has(k) || mapped.has(k))   // a shared concept goes in every hierarchy it belongs to
+            const peak = d3.max(stackData, row => d3.sum(rootKeys, k => row[k] ?? 0)) || 0
+            return { root: r, keys: rootKeys, peak }
+        }).filter(m => m.keys.length > 0)
+        if (members.length < 2) return null
+        members.sort((a, b) => b.peak - a.peak)
+        const ratio = members[0].peak / Math.max(members[members.length - 1].peak, 1)
+        // group hierarchies within 10x of the group's largest
+        const groups = []
+        members.forEach(m => {
+            const g = groups[groups.length - 1]
+            if (g && g.peak / Math.max(m.peak, 1) < 10) g.members.push(m)
+            else groups.push({ peak: m.peak, members: [m] })
+        })
+        return { members, groups, ratio }
+    }, [rootConcepts, fullTree, stackData, selectedConcepts])
+    const splitOn = !!splitGroups && (splitPref === 'on' || (AUTO_SPLIT && splitPref === 'auto' && splitGroups.ratio >= 10))
+    const splitPanels = useMemo(() => {
+        if (!splitOn) return null
+        // by size group; if everything is a similar size (manual split), one panel per hierarchy
+        const groups = splitGroups.groups.length > 1 ? splitGroups.groups : splitGroups.members.map(m => ({ members: [m] }))
+        const order = selectedConcepts.map(c => c.name)
+        return groups.map(g => {
+            const keySet = new Set(g.members.flatMap(m => m.keys))
+            const roots = g.members.map(m => m.root)
+            // label: name + code for each root (names can repeat across vocabularies), at most two then "+n"
+            const parts = roots.map(r => ({ name: getConceptInfo(r)?.concept_name ?? String(r), code: getConceptInfo(r)?.concept_code ?? '' }))
+            return {
+                id: 'panel-' + roots.join('-'),
+                roots,
+                keys: order.filter(k => keySet.has(k)),
+                labelParts: parts.slice(0, 2),
+                labelMore: Math.max(0, parts.length - 2),
+            }
+        })
+    }, [splitOn, splitGroups, selectedConcepts])
+    // Order by toggle: put its slider under the selected option (and follow size changes / re-showing)
+    useLayoutEffect(() => {
+        const place = () => moveSlider(stackOrder === 'size' ? 1 : 0, 100, 'order')
+        place()
+        const el = document.getElementById('order-toggle')
+        if (!el) return
+        const observer = new ResizeObserver(place)
+        observer.observe(el)
+        return () => observer.disconnect()
+    }, [stackOrder, countType])
     const setStackOrder = props.setStackOrder
     const graphContainerRef = useRef()
     const upsetBarHoveredRef = useRef(false)   // true while an upset column is hovered, so the hovered effect doesn't override its highlight
@@ -103,6 +167,7 @@ function GraphSection (props) {
     let brushing = false
     let zooming = false
     let x1,x2
+    let brushMode = 'add'   // age drag: 'add' when it starts on an unselected band, 'remove' on a selected one
     let hoverTimeout = null
     let currentTarget = null
     const hoveredPointKey = useRef(null)
@@ -438,7 +503,7 @@ function GraphSection (props) {
                     .classed('upset-count num', true)
                     .attr('text-anchor', 'middle')
                     .style('font-size', '8px')
-                    .style('fill','#36126d')
+                    .style('fill','#1d1d23')
                     .style('pointer-events', 'none')
                 return g
             })
@@ -523,7 +588,7 @@ function GraphSection (props) {
             .attr('x2', d => xScale(sortedIndexMap.get(d.group)) + columnWidth / 2)
             .attr('y1', d => d.y1)
             .attr('y2', d => d.y2)
-            .attr('stroke', '#36126d')
+            .attr('stroke', '#1d1d23')
             .attr('stroke-width',1.5)
             .attr('opacity', 0.5)
 
@@ -783,7 +848,7 @@ function GraphSection (props) {
                 // while the tooltip is still visible, which would make updateAnnotationForYear(null) a no-op
                 plotDotHoveredRef.current = true
                 annotationYearRef.current = null
-                d3.select('#graph').selectAll('.annotation-icon').classed('active', false).select('path').attr('fill', 'white')
+                d3.select('#graph').selectAll('.annotation-icon').classed('active', false)
                 showAnnotationTooltip('leave')
                 clearTimeout(el.hoverStateTimeout);
 
@@ -814,170 +879,157 @@ function GraphSection (props) {
         }
         else hideConnector()
     }
-    function drawGraph(rollup, scaleX, scaleY) {
+    function drawGraph(rollup, scaleX, scaleY, panels = null, width = 0, height = 0) {
         d3.select('#graph-plot').remove()
         d3.select('#graph').selectAll('g.plot-value-labels').remove()
-        function highestPoint(d) {
-            return d[1].reduce((best, p) => {
-                return scaleY(+p[2]) < scaleY(+best[2]) ? p : best
-            })
+        const areaFill = d => {
+            if (getConceptInfo(d.key)) {
+                if (!getConceptInfo(d.key).standard_concept || (relationship === 'mappings' && selectedConceptMap.get(d.key)?.leaf)) {
+                    return createLinePattern(d.key, colorList[d.key])
+                } else return colorList[d.key]
+            } else return colorList[d.key]
         }
-        // draw stacked area
-        function updateStack(stackedData) {
-            d3.select("#graph-stack").selectAll('.areas').interrupt()
-            d3.select("#graph-stack").selectAll('.areas').data(stackedData, d => d.key)
+        const onAreaOver = function (e, d) {
+            const node = allNodesMap.get(d.key)
+            const el = e.currentTarget
+            el.hoverStateTimeout = setTimeout(() => {
+                setHovered([d.key])
+                tooltipHover(node, 'enter', e)
+            }, 800)
+        }
+        const onAreaOut = function (e, d) {
+            const node = allNodesMap.get(d.key)
+            clearTimeout(e.currentTarget.hoverStateTimeout)
+            setHovered([])
+            tooltipHover(node, "leave", e)
+        }
+        // draw a stacked area into a container (the single chart, or one split panel)
+        function updateStack(container, stackedData, sy, clipUrl) {
+            const area = d3.area().x(d => scaleX(d.data.year)).y0(d => sy(d[0])).y1(d => sy(d[1]))
+            const flat = d3.area().x(d => scaleX(d.data.year)).y0(() => sy(0)).y1(() => sy(0))
+            container.selectAll('.areas').interrupt()
+            container.selectAll('.areas').data(stackedData, d => d.key)
             .join(enter => {
                 const geometry = enter.append('g')
                     .classed('areas',true)
-                    .attr("clip-path", "url(#clip)")
+                    .attr("clip-path", clipUrl)
                     .lower()
                 geometry.append("path")
                     .classed("area-path", true)
                     .attr("cursor", "pointer")
                     .attr("id", d => "area-" + d.key)
-                    .attr("stroke-width", 1)
-                    .attr('stroke','white')
-                    .attr('fill', d => {
-                        if (getConceptInfo(d.key)) {
-                            if (!getConceptInfo(d.key).standard_concept || (relationship === 'mappings' && selectedConceptMap.get(d.key)?.leaf)) {
-                                const url = createLinePattern(d.key, colorList[d.key])
-                                return url 
-                            } else return colorList[d.key]    
-                        } else return colorList[d.key] 
-                    })
+                    .attr('fill', areaFill)
                     .style("transition", "0.5s all")
                     .transition()
                     .duration(500)
                     .ease(d3.easeCubicOut)
-                    .attr("d", d3.area()
-                        .x((d,i) => scaleX(d.data.year))
-                        .y0(d => scaleY(d[0]))
-                        .y1(d => scaleY(d[1]))
-                    )
+                    .attr("d", area)
                     .attr('opacity', d => hovered.length > 0 && !hovered.includes(d.key) ? 0.2 : 1)
                 geometry.append("path")
                     .classed("area-path-background", true)
                     .attr("cursor", "pointer")
                     .attr("id", d => "area-background-" + d.key)
-                    .on("mouseover", function (e,d) {
-                        const node = allNodesMap.get(d.key)
-                        const el = e.currentTarget
-                        el.hoverStateTimeout = setTimeout(() => {
-                            setHovered([d.key])
-                            tooltipHover(node,'enter',e)
-                        }, 800)
-                    })
-                    .on("mouseout", function (e,d) {
-                        const node = allNodesMap.get(d.key)
-                        const el = e.currentTarget
-                        clearTimeout(el.hoverStateTimeout)
-                        setHovered([])
-                        tooltipHover(node, "leave", e)    
-                    })
+                    .on("mouseover", onAreaOver)
+                    .on("mouseout", onAreaOut)
                     .style("fill", "transparent")
                     .style("transition", "0.5s all")
                     .transition()
                     .duration(500)
                     .ease(d3.easeCubicOut)
-                    .attr("d", d3.area()
-                        .x((d,i) => scaleX(d.data.year))
-                        .y0(d => scaleY(d[0]))
-                        .y1(d => scaleY(d[1]))
-                    )
+                    .attr("d", area)
             },update => {
+                update.attr("clip-path", clipUrl)
                 update.select('.area-path')
-                    .attr("d", d3.area()
-                        .x((d,i) => scaleX(d.data.year))
-                        .y0(d => scaleY(0))
-                        .y1(d => scaleY(0))
-                    )
+                    .attr("d", flat)
                     .transition()
                     .attr('opacity', d => hovered.length > 0 && !hovered.includes(d.key) ? 0.2 : 1)
-                    .attr("d", d3.area()
-                        .x((d,i) => scaleX(d.data.year))
-                        .y0(d => scaleY(d[0]))
-                        .y1(d => scaleY(d[1]))
-                    )
-                    .attr('fill', d => {
-                        if (getConceptInfo(d.key)) {
-                            if (!getConceptInfo(d.key).standard_concept || (relationship === 'mappings' && selectedConceptMap.get(d.key)?.leaf)) {
-                                const url = createLinePattern(d.key, colorList[d.key])
-                                return url 
-                            } else return colorList[d.key]    
-                        } else return colorList[d.key] 
-                    })
+                    .attr("d", area)
+                    .attr('fill', areaFill)
                 update.select('.area-path-background')
-                    .on("mouseover", function (e,d) {
-                        const node = allNodesMap.get(d.key)
-                        const el = e.currentTarget
-                        el.hoverStateTimeout = setTimeout(() => {
-                            setHovered([d.key])
-                            tooltipHover(node,'enter',e)
-                        }, 800)
-                    })
-                    .on("mouseout", function (e,d) {
-                        const node = allNodesMap.get(d.key)
-                        const el = e.currentTarget
-                        clearTimeout(el.hoverStateTimeout)
-                        setHovered([])
-                        tooltipHover(node, "leave", e)    
-                    })
-                    .attr("d", d3.area()
-                        .x((d,i) => scaleX(d.data.year))
-                        .y0(d => scaleY(0))
-                        .y1(d => scaleY(0))
-                    )
+                    .on("mouseover", onAreaOver)
+                    .on("mouseout", onAreaOut)
+                    .attr("d", flat)
                     .transition()
-                    .attr("d", d3.area()
-                        .x((d,i) => scaleX(d.data.year))
-                        .y0(d => scaleY(d[0]))
-                        .y1(d => scaleY(d[1]))
-                    )
+                    .attr("d", area)
             },exit => exit.remove())
         }
-        // draw root descendant count line
-        function updateRootLine() {
-            const line = d3.line()
-                .x(d => scaleX(d[0]))
-                .y(d => scaleY(d[1]))
-            const container = d3.select("#graph-line")
-                .selectAll(".lines")
-                .data([rootLine])
-            const containerEnter = container.enter()
+        // draw a total descendant count line into a container
+        function updateRootLine(container, lineData, sy, clipUrl) {
+            const line = d3.line().x(d => scaleX(d[0])).y(d => sy(d[1]))
+            const lines = container.selectAll(".lines").data([lineData])
+            const linesEnter = lines.enter()
                 .append("g")
                 .classed("lines", true)
-                .attr("clip-path", "url(#clip)")
                 .raise()
-            containerEnter.append("path")
+            linesEnter.append("path")
                 .classed("line-path-graph", true)
                 .attr("cursor", "pointer")
-                .attr("stroke-width", 3)
+                .attr("stroke-width", 2)
                 .style("stroke", "black")
                 .style("fill", "none")
-            containerEnter.append("path")
+            linesEnter.append("path")
                 .classed("line-path-graph-background", true)
                 .attr("cursor", "pointer")
                 .attr("stroke-width", 8)
                 .style("stroke", "transparent")
                 .style("fill", "none")
-            container.merge(containerEnter)
-                .select(".line-path-graph")
-                .transition()
-                .attr("d", line)
-            container.merge(containerEnter)
-                .select(".line-path-graph-background")
-                .transition()
-                .attr("d", line)
-            container.exit().remove()
+            const merged = lines.merge(linesEnter).attr("clip-path", clipUrl)
+            merged.select(".line-path-graph").transition().attr("d", line)
+            merged.select(".line-path-graph-background").transition().attr("d", line)
+            lines.exit().remove()
         }
-        const stackedData = d3.stack()
-            .keys(selectedConcepts.map(c => c.name))
+        const stackFor = keys => d3.stack()
+            .keys(keys)
             .order(stackOrder === 'size' ? d3.stackOrderDescending : d3.stackOrderNone)
             .value((d, key) => d[key] ?? 0)
             (rollup)
-        updateStack(stackedData)  
-        if (showRootLine) updateRootLine()
-        else d3.select('#graph-line').selectAll('.lines').remove()
+
+        if (!panels) {
+            // ONE CHART
+            d3.select('#graph').selectAll('g.graph-panels').remove()
+            updateStack(d3.select("#graph-stack"), stackFor(selectedConcepts.map(c => c.name)), scaleY, "url(#clip)")
+            if (showRootLine) updateRootLine(d3.select("#graph-line"), rootLine, scaleY, "url(#clip)")
+            else d3.select('#graph-line').selectAll('.lines').remove()
+        } else {
+            // SPLIT: one panel per group of similar-sized hierarchies, stacked vertically, each with its own y-axis
+            d3.select("#graph-stack").selectAll('*').remove()
+            d3.select('#graph-line').selectAll('.lines').remove()
+            const panelLayer = d3.select('#graph').selectAll('g.graph-panels').data([null]).join('g').attr('class', 'graph-panels')
+            panelLayer.lower()
+            const panelSel = panelLayer.selectAll('g.graph-panel').data(panels, p => p.id)
+                .join(enter => {
+                    const g = enter.append('g').attr('class', 'graph-panel')
+                    g.append('clipPath').attr('id', p => 'clip-' + p.id).append('rect').attr('x', 0).attr('y', 0)
+                    g.append('g').attr('class', 'axis-grid panel-grid')
+                    g.append('g').attr('class', 'axis num panel-y')
+                    g.append('line').attr('class', 'panel-base')
+                    g.append('g').attr('class', 'panel-stack')
+                    g.append('g').attr('class', 'panel-line')
+                    g.append('text').attr('class', 'panel-label')
+                    return g
+                })
+                .attr('transform', p => `translate(0,${p.y})`)
+            panelSel.each(function (p) {
+                const g = d3.select(this)
+                const sy = d3.scaleLinear().domain([0, p.maxY * 1.05 || 1]).range([p.h, 0])
+                const clipUrl = `url(#clip-${p.id})`
+                g.select('clipPath rect').attr('width', width).attr('height', p.h)
+                g.select('.panel-grid').call(d3.axisLeft(sy).tickSize(-width).tickFormat('').ticks(3).tickSizeOuter(0))
+                g.select('.panel-y').call(d3.axisLeft(sy).ticks(3).tickSizeOuter(0).tickFormat(d3.format('~s')))
+                g.select('.panel-base').attr('x1', 0).attr('x2', width).attr('y1', p.h).attr('y2', p.h)
+                const label = g.select('.panel-label').attr('x', 0).attr('y', -6)
+                label.selectAll('tspan').remove()
+                p.labelParts.forEach((part, i) => {
+                    if (i > 0) label.append('tspan').text(',  ')
+                    label.append('tspan').attr('class', 'panel-label-name').text(part.name)
+                    if (part.code) label.append('tspan').attr('class', 'panel-label-code num').attr('dx', 5).text(part.code)
+                })
+                if (p.labelMore) label.append('tspan').attr('dx', 5).text('+' + p.labelMore)
+                updateStack(g.select('.panel-stack'), stackFor(p.keys), sy, clipUrl)
+                if (showRootLine) updateRootLine(g.select('.panel-line'), p.line, sy, clipUrl)
+                else g.select('.panel-line').selectAll('.lines').remove()
+            })
+        }
         d3.select("#graph-viz").raise()
     }
     function drawHistogram(data, scaleX, scaleY, concepts) {
@@ -1350,16 +1402,13 @@ function GraphSection (props) {
             .attr('stroke-width',1)
             .attr("stroke-dasharray", "3,3")
 
-        // message icons at the top of each line, kept in their own layer so they can sit above the chart and ruler
-        const [iconW, iconH, , , iconPath] = faMessage.icon
-        const iconScale = ANNOTATION_ICON_SIZE / Math.max(iconW, iconH)
+        // info icons at the top of each line, kept in their own layer so they can sit above the chart and ruler
         d3.select('#graph')
             .selectAll(".annotation-icon")
             .data(annotationData, d => d.year)
             .join(enter => {
                 const g = enter.append("g")
                     .attr("class", "annotation-icon btn")
-                    .style("filter", "drop-shadow(0px 0px 3px rgba(0, 0, 0, 0.2))")
                 // transparent hit area so the gaps around the glyph still count as hovering it
                 g.append("rect")
                     .attr("x", -ANNOTATION_ICON_SIZE / 2 - 3)
@@ -1367,15 +1416,23 @@ function GraphSection (props) {
                     .attr("width", ANNOTATION_ICON_SIZE + 6)
                     .attr("height", ANNOTATION_ICON_SIZE + 6)
                     .attr("fill", "transparent")
-                g.append("path")
-                    .attr("d", iconPath)
-                    .attr("transform", `translate(${-ANNOTATION_ICON_SIZE / 2},0) scale(${iconScale})`)
+                // white disc behind the ring so the icon reads over the chart and the dashed line
+                g.append("circle")
+                    .attr("cx", 0)
+                    .attr("cy", ANNOTATION_ICON_SIZE / 2)
+                    .attr("r", ANNOTATION_ICON_SIZE * 0.4)
                     .attr("fill", "white")
+                // the outlined info icon (components/infoIcon.jsx), full opacity, same look on hover
+                g.append(() => createInfoIconNode())
+                    .attr("x", -ANNOTATION_ICON_SIZE / 2)
+                    .attr("y", 0)
+                    .attr("width", ANNOTATION_ICON_SIZE)
+                    .attr("height", ANNOTATION_ICON_SIZE)
+                    .style("color", "#565867")
                 return g
             })
             .attr("transform", d => `translate(${scaleX(d.year)},${ANNOTATION_ICON_Y})`)
             .classed("active", false)
-            .select("path").attr("fill", "white")
         // hovering the icon is handled by the ruler (it snaps to this year), see updateAnnotationForYear
     }
     // show/hide the annotation tooltip for the year the ruler is on
@@ -1383,13 +1440,13 @@ function GraphSection (props) {
         if (annotationYearRef.current === year) return
         annotationYearRef.current = year
         const icons = d3.select('#graph').selectAll(".annotation-icon")
-        icons.classed("active", false).select("path").attr("fill", "white")
+        icons.classed("active", false)
         const icon = icons.filter(d => d.year === year)
         if (year === null || icon.empty()) {
             showAnnotationTooltip('leave')
             return
         }
-        icon.classed("active", true).select("path").attr("fill", "#a0a0b6")
+        icon.classed("active", true)
         const rect = icon.node().getBoundingClientRect()
         const d = icon.datum()
         showAnnotationTooltip('enter', { x: rect.right, y: rect.bottom }, d.year, d.events)
@@ -1545,6 +1602,23 @@ function GraphSection (props) {
         let scaleY = d3.scaleLinear().domain([0, maxY*1.05]).range([height, 0])
         drawAxes(scaleX, scaleY, width, height, ticks)
 
+        // split record counts view: lay the panels out down the chart height (equal heights), each with its own max
+        let panels = null
+        if (type === 'graph' && splitPanels) {
+            const LABEL_H = 16, GAP = 10
+            const n = splitPanels.length
+            const h = Math.max(30, (height - n * LABEL_H - (n - 1) * GAP) / n)
+            panels = splitPanels.map((p, i) => {
+                const line = showRootLine && rootLineFor ? rootLineFor(p.roots) : []
+                const stackMax = d3.max(rollup, row => d3.sum(p.keys, k => row[k] ?? 0)) || 0
+                const lineMax = showRootLine ? (d3.max(line, d => d[1]) || 0) : 0
+                return { ...p, line, maxY: Math.max(stackMax, lineMax), h, y: LABEL_H + i * (h + LABEL_H + GAP) }
+            })
+            // the shared chart's own y-axis and grid aren't used in split view
+            d3.select('#graph').select('.y').selectAll('*').remove()
+            d3.select('#graph').select('.axis-grid').selectAll('*').remove()
+        }
+
         const graphSvg = d3.select('#graph')
         const graphNode = graphSvg.node()
 
@@ -1618,7 +1692,8 @@ function GraphSection (props) {
         d3.select(window).on("mouseup.zoomsel", finishSelection)
 
         drawAnnotations(scaleX, height)
-        if (type === 'graph') drawGraph(rollup, scaleX, scaleY)
+        if (type === 'graph') drawGraph(rollup, scaleX, scaleY, panels, width, height)
+        else d3.select('#graph').selectAll('g.graph-panels').remove()
         if (type === 'plot') drawTimePlot(rollup, scaleX, scaleY)
 
         const ruler = d3.select("#graph").selectAll(".hover-ruler").data([null])
@@ -1652,17 +1727,11 @@ function GraphSection (props) {
     function filterHover(id,mode,type) {
         if (mode === 'enter') {
             if (type === 'age' || type === 'gender') {
-                if (d3.select('#geometry-' + id).classed('vizActive')) {
-                    d3.select('#geometry-' + id).classed('vizHoverInactive',true)
-                    d3.select('#geometry-' + id).classed('vizHoverActive',false)
-                    d3.select('#btn-' + id).classed('filterHoverInactive',true)
-                    d3.select('#btn-' + id).classed('filterHoverActive',false)
-                }  else {
-                    d3.select('#geometry-' + id).classed('vizHoverInactive',false)
-                    d3.select('#geometry-' + id).classed('vizHoverActive',true)   
-                    d3.select('#btn-' + id).classed('filterHoverInactive',false)
-                    d3.select('#btn-' + id).classed('filterHoverActive',true) 
-                }
+                const on = d3.select('#geometry-' + id).classed('vizActive')
+                d3.select('#geometry-' + id).classed('vizHoverInactive', on).classed('vizHoverActive', !on)
+                d3.select('#btn-' + id).classed('bandHover', true)
+                // pie: draw the hovered slice on top so its whole outline shows
+                if (type === 'gender') { const arc = document.getElementById('geometry-' + id); if (arc) d3.select(arc.parentNode).raise() }
             } else {
                 if (d3.select('#geometry-' + id).classed('vizActive')) {
                     d3.select('#geometry-' + id).classed('vizHoverInactive',true)
@@ -1674,10 +1743,10 @@ function GraphSection (props) {
             }
         } else {
             if (type === 'age' || type === 'gender') {
-                d3.select('#geometry-' + id).classed('vizHoverInactive',false)
-                d3.select('#geometry-' + id).classed('vizHoverActive',false)
-                d3.select('#btn-' + id).classed('filterHoverInactive',false)
-                d3.select('#btn-' + id).classed('filterHoverActive',false)
+                d3.select('#geometry-' + id).classed('vizHoverInactive',false).classed('vizHoverActive',false)
+                d3.select('#btn-' + id).classed('bandHover', false)
+                // pie: put the selected slices back on top so their outline isn't covered again
+                if (type === 'gender') d3.select('#gender-svg').selectAll('.arc').filter(d => graphFilter.gender.includes(d.data.id)).raise()
             } else {
                 d3.select('#geometry-' + id).classed('vizHoverInactive',false)
                 d3.select('#geometry-' + id).classed('vizHoverActive',false)    
@@ -1689,6 +1758,16 @@ function GraphSection (props) {
         let all = []
         let filtered = []
         let curr = graphFilter[type]
+        // age / sex: nothing is selected while the filter is off ([-1]); clicking selects a band,
+        // clicking it again deselects it, and deselecting the last one turns the filter off
+        if (type === 'age' || type === 'gender') {
+            if (curr.includes(-1)) filtered = [id]
+            else if (curr.includes(id)) filtered = curr.filter(d => d !== id)
+            else filtered = [...curr, id]
+            if (filtered.length === 0) filtered = [-1]
+            setGraphFilter(prev => ({...prev, [type]: filtered}))
+            return
+        }
         if (type === 'age') all = filterData.age.map(d => d.id)
         if (type === 'source') all = filterData.source.map(obj => obj.codes).flat().filter(s => s.sum > 0).map(s => s.id)
         if (type === 'gender') all = filterData.gender.map(d => d.id)
@@ -1706,39 +1785,51 @@ function GraphSection (props) {
             if (type === 'gender') setGraphFilter(prev => ({...prev,gender: filtered}))    
         }
     }
-    // age filter brushing
-    function brushedAges(startAge, endAge) {
-        const allIds = filterData.age.map(d => d.id)
-        const current = graphFilter.age.includes(-1) ? allIds : graphFilter.age
-        let ages = [...current]
-        for (let i = startAge; i <= endAge; i++) {
-            if (!allIds.includes(i)) continue
-            ages = ages.includes(i) ? ages.filter(a => a !== i) : [...ages, i]
+    // age filter brushing: dragging adds the range (or removes it, when the drag starts on a selected band)
+    const ageSelected = () => graphFilter.age.includes(-1) ? [] : graphFilter.age
+    function brushedAges(ids) {
+        const current = ageSelected()
+        const ages = brushMode === 'add'
+            ? [...new Set([...current, ...ids])]
+            : current.filter(a => !ids.includes(a))
+        return ages.length === 0 ? [-1] : ages
+    }
+    // age band under an x position (clamped to the first / last band)
+    function ageAt(x) {
+        const ids = filterData.age.map(d => d.id)
+        for (const id of ids) {
+            const el = document.getElementById('btn-' + id)
+            if (!el) continue
+            const r = el.getBoundingClientRect()
+            if (x <= r.right) return id
         }
-        if (ages.length === 0) return graphFilter.age        
-        if (ages.length === allIds.length) return [-1]       
-        return ages
+        return ids[ids.length - 1]
+    }
+    function ageRange(a, b) {
+        const ids = filterData.age.map(d => d.id)
+        const i = ids.indexOf(ageAt(a)), j = ids.indexOf(ageAt(b))
+        return ids.slice(Math.min(i, j), Math.max(i, j) + 1)
+    }
+    function paintAge(id, on) {
+        d3.select('#btn-' + id).classed('bandOn', on).classed('bandHover', false)
+        d3.select('#geometry-' + id)
+            .classed('vizHoverInactive', false).classed('vizHoverActive', false)
+            .classed('vizActive', on).classed('vizInactive', !on)
     }
 
     function ageBrush(e, mode) {
-        const rect = d3.select('#age-filter').node().getBoundingClientRect()
-        const scaleX = d3.scaleLinear().domain([rect.x, rect.x + rect.width]).range([0, 380])
-        const range = (a, b) => {
-            const lo = Math.min(a, b), hi = Math.max(a, b)
-            return [Math.trunc(scaleX(lo) / 38), Math.trunc(scaleX(hi) / 38)]
-        }
-
         if (mode === 'down') {
             brushing = true
             x1 = e.clientX
-            x2 = undefined                                   
+            x2 = undefined
+            brushMode = ageSelected().includes(ageAt(x1)) ? 'remove' : 'add'
             return
         }
 
         if (mode === 'up') {
-            if (brushing && x2 !== undefined && x1 !== x2) {
-                const [startAge, endAge] = range(x1, x2)
-                const result = brushedAges(startAge, endAge)
+            // a drag within one band is a plain click (handled by the band's click handler)
+            if (brushing && x2 !== undefined && ageAt(x1) !== ageAt(x2)) {
+                const result = brushedAges(ageRange(x1, x2))
                 const changed = result.length !== graphFilter.age.length || result.some(a => !graphFilter.age.includes(a))
                 if (changed) setGraphFilter(prev => ({ ...prev, age: result }))
             }
@@ -1748,39 +1839,10 @@ function GraphSection (props) {
 
         if (!brushing) return
         x2 = e.clientX
-        const [startAge, endAge] = range(x1, x2)
-        const result = brushedAges(startAge, endAge)
-        const isOn = i => result.includes(-1) || result.includes(i)
-
-        for (let i = startAge; i <= endAge; i++) {
-            if (isOn(i)) {
-                d3.select('#btn-' + i)
-                    .classed('filterHoverInactive', false)
-                    .classed('filterHoverActive', false)
-                    .classed('filterActiveDrag', true)
-                    .classed('filterActiveRight', true)
-                    .classed('filterInactiveDrag', false)
-                    .classed('filterInactiveRight', false)
-                d3.select('#geometry-' + i)
-                    .classed('vizHoverInactive', false)
-                    .classed('vizHoverActive', false)
-                    .classed('vizActive', true)
-                    .classed('vizInactive', false)
-            } else {
-                d3.select('#btn-' + i)
-                    .classed('filterHoverInactive', false)
-                    .classed('filterHoverActive', false)
-                    .classed('filterActiveDrag', false)
-                    .classed('filterActiveRight', false)
-                    .classed('filterInactiveDrag', true)
-                    .classed('filterInactiveRight', true)
-                d3.select('#geometry-' + i)
-                    .classed('vizHoverInactive', false)
-                    .classed('vizHoverActive', false)
-                    .classed('vizActive', false)
-                    .classed('vizInactive', true)
-            }
-        }
+        if (ageAt(x1) === ageAt(x2)) return
+        // preview: every band shows what the drag would leave selected
+        const result = brushedAges(ageRange(x1, x2))
+        filterData.age.forEach(d => paintAge(d.id, result.includes(d.id)))
     }
     // filter tooltip
     function filterTooltip(d,mode,event) {
@@ -1857,6 +1919,9 @@ function GraphSection (props) {
             .style('max-height', body + 'px')
             .style('overflow-y', labelsOpen ? 'scroll' : 'hidden')
             .style('border-bottom-width', labelsOpen ? '1.5px' : '0px')
+            // collapsed: no vertical padding either, so no part of the labels shows (just the handle)
+            .style('padding-top', labelsOpen ? null : '0px')
+            .style('padding-bottom', labelsOpen ? null : '0px')
 
         // ROOTLINE_EXTRA_GAP: extra space between the toolbar (#rootline-container) and the graph,
         // matches the margin-bottom added in index.css (24px vs the original 10px)
@@ -1885,7 +1950,9 @@ function GraphSection (props) {
         const dy = e.clientY - d.startY
         if (Math.abs(dy) > 3) d.moved = true
         d.h = Math.min(d.natural, Math.max(0, d.startH + dy))
-        d3.select('#graph-labels').style('max-height', d.h + 'px')
+        // padding shrinks with the area, so dragging all the way up leaves nothing showing
+        const pad = Math.min(16, d.h / 3) + 'px'
+        d3.select('#graph-labels').style('max-height', d.h + 'px').style('padding-top', pad).style('padding-bottom', pad)
     }
 
     function endLabelsDrag(e) {
@@ -1969,6 +2036,43 @@ function GraphSection (props) {
         return () => window.removeEventListener('resize', applyFilterLayout)
     }, [openFilters, graphSectionWidth, filterData])
 
+    // FILTER TITLES: the filter's name while it's off; what's selected (plus a clear button) while it's on
+    function filterTitle(label, summary, onClear) {
+        const active = !!summary
+        return (
+            <div className = {`btn flex filter-title ${active ? 'filterActive' : ''}`} title = {active ? 'Clear filter' : undefined} onClick = {onClear}>
+                <p className = 'filterLabel'>{active ? summary : label}</p>
+                {active && <span className = "filter-clear"><FontAwesomeIcon icon={faX} /></span>}
+            </div>
+        )
+    }
+    // "Female" / "Male, Female"
+    function genderSummary() {
+        if (graphFilter.gender.includes(-1)) return null
+        const names = { 8507: 'Male', 8532: 'Female' }
+        return [...graphFilter.gender].sort().map(id => names[id] ?? id).join(', ')
+    }
+    // neighbouring bands merge into one range: "Age 20–99", "Age 0–19, 60–69"
+    function ageSummary() {
+        if (graphFilter.age.includes(-1)) return null
+        const ids = [...graphFilter.age].sort((a, b) => a - b)
+        const groups = []
+        ids.forEach(id => {
+            const last = groups[groups.length - 1]
+            if (last && id === last[1] + 1) last[1] = id
+            else groups.push([id, id])
+        })
+        const text = groups.map(([a, b]) => `${a * 10}–${b * 10 + 9}`)
+        return 'Age ' + (text.length > 2 ? `${text.slice(0, 2).join(', ')} +${text.length - 2}` : text.join(', '))
+    }
+    // included visit types: "PRIM_OUT, RE" or "PRIM_OUT +2"
+    function sourceSummary() {
+        if (graphFilter.source.includes(-1) || !filterData.source) return null
+        const codes = filterData.source.flatMap(d => d.codes)
+        const names = graphFilter.source.map(id => codes.find(c => c.id === id)?.code ?? id)
+        return names.length > 2 ? `${names[0]} +${names.length - 1}` : names.join(', ')
+    }
+
     // DRAW FILTERS
     useEffect(() => {
         if (filterData.gender && filterData.source && filterData.age) {
@@ -1998,21 +2102,16 @@ function GraphSection (props) {
                 d3.select('#gender-labels').selectAll('.gender').data(filterData.gender, d => d.id)
                     .join(enter => {
                         enter.append('div')
-                            .classed('gender btn flex filterBtn',true)
-                            .classed('filterInactive', (d) => !graphFilter.gender.includes(d.id) && !graphFilter.gender.includes(-1) ? true : false)
-                            .classed('filterActive', (d) => graphFilter.gender.includes(d.id) || graphFilter.gender.includes(-1) ? true : false)
-                            .classed('edgeLeft', (d,i) => i === 0 ? true : false)
-                            .classed('edgeRight', (d,i) => i !== 0 ? true : false)
+                            .classed('gender btn flex band',true)
+                            .classed('bandOn', d => graphFilter.gender.includes(d.id))
                             .attr('id',d => 'btn-'+d.id)
-                            .style('width','38px')
                             .html(d => d.id === 8507 ? 'Male' : 'Female')
                             .on('mouseover',(e,d) => filterHover(d.id,'enter','gender'))
                             .on('mouseout',(e,d) => filterHover(d.id,'leave','gender'))
                             .on('click',(e,d) => filterSelect(d.id,'gender'))
                     },update => {
                         update  
-                            .classed('filterInactive', (d) => !graphFilter.gender.includes(d.id) && !graphFilter.gender.includes(-1) ? true : false)
-                            .classed('filterActive', (d) => graphFilter.gender.includes(d.id) || graphFilter.gender.includes(-1) ? true : false)
+                            .classed('bandOn', d => graphFilter.gender.includes(d.id))
                             .on('mouseover',(e,d) => filterHover(d.id,'enter','gender'))
                             .on('mouseout',(e,d) => filterHover(d.id,'leave','gender'))
                             .on('click',(e,d) => filterSelect(d.id,'gender'))
@@ -2023,8 +2122,8 @@ function GraphSection (props) {
                             .classed('arc',true)  
                         container.append('path')
                             .classed('arc-path btn viz',true)
-                            .classed('vizInactive', (d) => !graphFilter.gender.includes(d.data.id) && !graphFilter.gender.includes(-1) ? true : false)
-                            .classed('vizActive', (d) => graphFilter.gender.includes(d.data.id) || graphFilter.gender.includes(-1) ? true : false)
+                            .classed('vizInactive', d => !graphFilter.gender.includes(d.data.id))
+                            .classed('vizActive', d => graphFilter.gender.includes(d.data.id))
                             .attr('id', d => 'geometry-'+d.data.id)
                             .attr("d", d => d.endAngle === d.startAngle ? null : arcGenerator(d))
                             .on("mouseover", (e,d) => filterHover(d.data.id, "enter",'gender'))
@@ -2040,13 +2139,13 @@ function GraphSection (props) {
                             .attr("x", d => d.data.id === genders[0] ? -radius/2 : radius/2) 
                             .attr("y", radius/2 + piMargin) 
                             .attr("text-anchor", d => d.data.id === genders[0] ? "end" : "start") 
-                            .style('font-weight', d => graphFilter.gender.includes(d.data.id) || graphFilter.gender.includes(-1) ? 500 : 400)
-                            .style('fill', d => graphFilter.gender.includes(-1) || graphFilter.gender.includes(d.data.id) ? d.data.id === maxGender ? '#36126d' : 'color-mix(in srgb, #36126d, white 60%)' : '#9597a6')
+                            .style('font-weight', d => graphFilter.gender.includes(d.data.id) ? 500 : 400)
+                            .style('fill', d => graphFilter.gender.includes(-1) ? (d.data.id === maxGender ? 'color-mix(in srgb, #1d1d23 85%, #f4f4f5)' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)') : graphFilter.gender.includes(d.data.id) ? '#1d1d23' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)')
                             .attr("transform", `translate(${width/2}, ${height/2 - piMargin})`)
                     },update=>{
                         update.select('.arc-path')
-                            .classed('vizInactive', (d) => !graphFilter.gender.includes(d.data.id) && !graphFilter.gender.includes(-1) ? true : false)
-                            .classed('vizActive', (d) => graphFilter.gender.includes(d.data.id) || graphFilter.gender.includes(-1) ? true : false)
+                            .classed('vizInactive', d => !graphFilter.gender.includes(d.data.id))
+                            .classed('vizActive', d => graphFilter.gender.includes(d.data.id))
                             .on("mouseover", (e,d) => filterHover(d.data.id, "enter",'gender'))
                             .on("mouseout", (e,d) => filterHover(d.data.id, "leave",'gender'))
                             .on("click", (e,d) => filterSelect(d.data.id, "gender"))
@@ -2059,37 +2158,30 @@ function GraphSection (props) {
                             .attr("x", d => d.data.id === genders[0] ? -radius/2 : radius/2) 
                             .attr("y", radius/2 + piMargin) 
                             .attr("text-anchor", d => d.data.id === genders[0] ? "end" : "start") 
-                            .style('font-weight', d => graphFilter.gender.includes(d.data.id) || graphFilter.gender.includes(-1) ? 500 : 400)
-                            .style('fill', d => graphFilter.gender.includes(-1) || graphFilter.gender.includes(d.data.id) ? d.data.id === maxGender ? '#36126d' : 'color-mix(in srgb, #36126d, white 60%)' : '#9597a6')
+                            .style('font-weight', d => graphFilter.gender.includes(d.data.id) ? 500 : 400)
+                            .style('fill', d => graphFilter.gender.includes(-1) ? (d.data.id === maxGender ? 'color-mix(in srgb, #1d1d23 85%, #f4f4f5)' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)') : graphFilter.gender.includes(d.data.id) ? '#1d1d23' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)')
                     })
+                // selected slices on top, so their outline isn't covered by the neighbouring slice's white separator
+                d3.select('#gender-svg').selectAll('.arc').filter(d => graphFilter.gender.includes(d.data.id)).raise()
                 // age
+                // count labels (age bars, sex pie): no filter -> highest / lowest age and the larger sex almost full, the rest faded;
+                // filter on -> selected values full (medium weight), everything else faded equally
                 const ageExtent = d3.extent(filterData.age.map(d => d.sum))
                 const scaleHeight = d3.scaleLinear().domain([0,ageExtent[1]]).range([0,30])
                 d3.select('#age-labels').selectAll('.age').data(filterData.age, d => d.id)
                     .join(enter => {
                         enter.append('div')
-                            .classed('age btn flex filterBtn num',true)
-                            .classed('filterInactiveDrag', (d,i) => !graphFilter.age.includes(d.id) && !graphFilter.age.includes(-1) ? true : false)
-                            .classed('filterActiveDrag', (d,i) => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? true : false)
-                            .classed('filterInactiveRight', (d,i) => (!graphFilter.age.includes(d.id) && !graphFilter.age.includes(-1)) && (i === filterData.age.length - 1 || graphFilter.age.includes(i+1)) ? true : false)
-                            .classed('filterActiveRight',(d,i) => (graphFilter.age.includes(-1) && i === filterData.age.length - 1) || (graphFilter.age.includes(d.id) && (i === filterData.age.length - 1 || !graphFilter.age.includes(i+1))) ? true : false)
-                            .classed('edgeRight', (d,i) => i === filterData.age.length - 1 ? true : false)
-                            .classed('edgeLeft', (d,i) => i === 0 ? true : false)
+                            .classed('age btn flex band num',true)
+                            .classed('bandOn', d => graphFilter.age.includes(d.id))
                             .attr('id',d => 'btn-'+d.id)
                             .html(d => d.id*10+'-'+(d.id*10+9))
-                            .style('width','36px')  
-                            .style('font-size','8px')                  
                             .on('mouseover',(e,d) => filterHover(d.id,'enter','age'))
                             .on('mouseout',(e,d) => filterHover(d.id,'leave','age'))
                             .on('click',(e,d) => filterSelect(d.id,'age'))
                     },update => {
                         update  
-                            .classed('filterInactiveDrag', (d,i) => !graphFilter.age.includes(d.id) && !graphFilter.age.includes(-1) ? true : false)
-                            .classed('filterActiveDrag', (d,i) => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? true : false)
-                            .classed('filterInactiveRight', (d,i) => (!graphFilter.age.includes(d.id) && !graphFilter.age.includes(-1)) && (i === filterData.age.length - 1 || graphFilter.age.includes(i+1)) ? true : false)
-                            .classed('filterActiveRight',(d,i) => (graphFilter.age.includes(-1) && i === filterData.age.length - 1) || (graphFilter.age.includes(d.id) && (i === filterData.age.length - 1 || !graphFilter.age.includes(i+1))) ? true : false)
-                            .classed('edgeRight', (d,i) => i === filterData.age.length - 1 ? true : false)
-                            .classed('edgeLeft', (d,i) => i === 0 ? true : false)
+                            .classed('bandOn', d => graphFilter.age.includes(d.id))
+                            .classed('bandHover', false)
                             .on('mouseover',(e,d) => filterHover(d.id,'enter','age'))
                             .on('mouseout',(e,d) => filterHover(d.id,'leave','age'))
                             .on('click',(e,d) => filterSelect(d.id,'age'))
@@ -2104,15 +2196,14 @@ function GraphSection (props) {
                             .classed('age-p vizLabel num',true)
                             // .classed('labelActive', d => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? true : false)
                             .attr('id',d=>'viz-label-'+d.id)
-                            .style('font-weight', d => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? 500 : 400)
-                            .style('color', d => graphFilter.age.includes(-1) || graphFilter.age.includes(d.id) ? ageExtent.includes(d.sum) ? '#36126d' : 'color-mix(in srgb, #36126d, white 60%)' : ageExtent.includes(d.sum) ? '#9597a6' : 'color-mix(in srgb, #9597a6, white 40%)')
+                            .style('font-weight', d => graphFilter.age.includes(d.id) ? 500 : 400)
+                            .style('color', d => graphFilter.age.includes(-1) ? (ageExtent.includes(d.sum) ? 'color-mix(in srgb, #1d1d23 85%, #f4f4f5)' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)') : graphFilter.age.includes(d.id) ? '#1d1d23' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)')
                             .html(d => d.sum === 0 ? '' : abbreviateNumber(d.sum))
                         container.append('div')
                             .classed('age-rect btn viz',true)
-                            .classed('vizInactive',(d) => !graphFilter.age.includes(d.id) && !graphFilter.age.includes(-1) ? true : false)
-                            .classed('vizActive',(d) => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? true : false)
+                            .classed('vizInactive', d => !graphFilter.age.includes(d.id))
+                            .classed('vizActive', d => graphFilter.age.includes(d.id))
                             .attr('id', d => 'geometry-'+d.id)
-                            .style('width', '42px')
                             .on('mouseover', (e,d) => filterHover(d.id, 'enter','age'))
                             .on('mouseout', (e,d) => filterHover(d.id, 'leave','age'))
                             .on('click', (e,d) => filterSelect(d.id, 'age'))
@@ -2121,12 +2212,12 @@ function GraphSection (props) {
                     },update => {
                         update.select('.age-p')
                             // .classed('labelActive', d => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? true : false)
-                            .style('font-weight', d => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? 500 : 400)
-                            .style('color', d => graphFilter.age.includes(-1) || graphFilter.age.includes(d.id) ? ageExtent.includes(d.sum) ? '#36126d' : 'color-mix(in srgb, #36126d, white 60%)' : ageExtent.includes(d.sum) ? '#9597a6' : 'color-mix(in srgb, #9597a6, white 40%)')
+                            .style('font-weight', d => graphFilter.age.includes(d.id) ? 500 : 400)
+                            .style('color', d => graphFilter.age.includes(-1) ? (ageExtent.includes(d.sum) ? 'color-mix(in srgb, #1d1d23 85%, #f4f4f5)' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)') : graphFilter.age.includes(d.id) ? '#1d1d23' : 'color-mix(in srgb, #1d1d23 40%, #f4f4f5)')
                             .html(d => d.sum === 0 ? '' : abbreviateNumber(d.sum))
                         update.select('.age-rect')
-                            .classed('vizInactive',(d) => !graphFilter.age.includes(d.id) && !graphFilter.age.includes(-1) ? true : false)
-                            .classed('vizActive',(d) => graphFilter.age.includes(d.id) || graphFilter.age.includes(-1) ? true : false)
+                            .classed('vizInactive', d => !graphFilter.age.includes(d.id))
+                            .classed('vizActive', d => graphFilter.age.includes(d.id))
                             .on('mouseover', (e,d) => filterHover(d.id, 'enter','age'))
                             .on('mouseout', (e,d) => filterHover(d.id, 'leave','age'))
                             .on('click', (e,d) => filterSelect(d.id, 'age'))
@@ -2173,7 +2264,7 @@ function GraphSection (props) {
                             .classed('category-check-box checkMarkBox marginRight btn',true)
                             .style('width','10px')
                             .style('height','10px')
-                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #c4c4cc')
                             .on('click',(e,d) => {addAllSourceCategory(allFiltered,d)})
                         checkBox.append('i')
                             .classed('category-check-mark fa-solid fa-check',true)
@@ -2188,8 +2279,8 @@ function GraphSection (props) {
                                 container.append('div') 
                                     .classed('source-check-box checkBox',true)
                                     .attr('id', d => 'check-box-'+d.id)
-                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#36125d' : 'transparent')
-                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #36125d' : '1px solid #cccccc')
+                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#1d1d23' : 'transparent')
+                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #1d1d23' : '1px solid #cccccc')
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
@@ -2198,29 +2289,29 @@ function GraphSection (props) {
                                     .classed('source-p btn',true)
                                     .attr('id', d => 'source-'+d.id)
                                     .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#36125d' : '#9597a6')
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)    
                             },update => {
                                 update 
                                     .style('opacity', d => d.sum > 0 ? 1 : 0.2) 
                                     .style('pointer-events', d => d.sum > 0 ? 'all' : 'none')
                                 update.select('.source-check-box')
-                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#36125d' : 'transparent')
-                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #36125d' : '1px solid #cccccc')
+                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#1d1d23' : 'transparent')
+                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #1d1d23' : '1px solid #cccccc')
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
                                     })
                                 update.select('.source-p')
                                     .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#36125d' : '#9597a6')
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)
                             })      
                     },update => {
                         update.selectAll('.category-dropdown-p')
                             .style('font-weight', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? 500 : 400)
                         update.selectAll('.category-check-box')
-                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #c4c4cc')
                             .on('click',(e,d) => {addAllSourceCategory(allFiltered,d)})
                         update.selectAll('.category-check-mark')
                             .style('display', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? 'block' : 'none')
@@ -2233,8 +2324,8 @@ function GraphSection (props) {
                                 container.append('div') 
                                     .classed('source-check-box checkBox',true)
                                     .attr('id', d => 'check-box-'+d.id)
-                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#36125d' : 'transparent')
-                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #36125d' : '1px solid #cccccc')
+                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#1d1d23' : 'transparent')
+                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #1d1d23' : '1px solid #cccccc')
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
@@ -2243,22 +2334,22 @@ function GraphSection (props) {
                                     .classed('source-p btn',true)
                                     .attr('id', d => 'source-'+d.id)
                                     .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#36125d' : '#9597a6')
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)    
                             },update => {
                                 update 
                                     .style('opacity', d => d.sum > 0 ? 1 : 0.2) 
                                     .style('pointer-events', d => d.sum > 0 ? 'all' : 'none')
                                 update.select('.source-check-box')
-                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#36125d' : 'transparent')
-                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #36125d' : '1px solid #cccccc')
+                                    .style('background-color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0) ? '#1d1d23' : 'transparent')
+                                    .style('border', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '1px solid #1d1d23' : '1px solid #cccccc')
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
                                     })
                                 update.select('.source-p')
                                     .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#36125d' : '#9597a6')
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)
                             })      
                     })
@@ -2298,7 +2389,7 @@ function GraphSection (props) {
                             .classed('source-check-box checkMarkBox marginRight btn',true)
                             .style('width','10px')
                             .style('height','10px')
-                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #c4c4cc')
                         checkBox.append('i')
                             .classed('source-check-mark fa-solid fa-check',true)
                             .style('font-size','8px')
@@ -2363,7 +2454,7 @@ function GraphSection (props) {
                                 showActionLabel('','leave',e)
                             })
                         update.selectAll('.source-check-box')
-                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                            .style('border', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? '1px solid #9597a6' : '1px solid #c4c4cc')
                         update.selectAll('.source-check-mark')
                             .style('display', d => d.codes.map(c => c.id).every(id => graphFilter.source.includes(id)) || graphFilter.source.includes(-1) ? 'block' : 'none')
                         update.selectAll(".source-geometry").data(d => d.codes, d => d.id)
@@ -2427,7 +2518,7 @@ function GraphSection (props) {
                     .style('box-sizing', 'border-box')
                     .style('text-align', 'right')
                     .style('font-size', '8px')
-                    .style('color', '#9597a6')
+                    .style('color', '#565867')
                 axis.select('.source-axis-label')
                     .text(d => abbreviateNumber(d))
                 axis.select('.source-axis-tick')
@@ -2480,9 +2571,9 @@ function GraphSection (props) {
             if (data.length === 0) return
             const items = data.map(d => ({ id: d.id, label: label(d) }))
             const current = graphFilter[key]
-            const isOn = id => current.includes(-1) || current.includes(id)
+            const isOn = id => current.includes(id)
             const selected = items.filter(i => isOn(i.id))
-            const allOn = selected.length === items.length
+            const allOn = current.includes(-1)   // filter off
 
             const rows = d3.select('#dropdown-' + key).selectAll('.source').data(items, d => d.id)
                 .join(enter => {
@@ -2492,17 +2583,17 @@ function GraphSection (props) {
                     return c
                 })
             rows.select('.source-check-box')
-                .style('background-color', d => isOn(d.id) ? '#36125d' : 'transparent')
-                .style('border', d => isOn(d.id) ? '1px solid #36125d' : '1px solid #cccccc')
+                .style('background-color', d => isOn(d.id) ? '#1d1d23' : 'transparent')
+                .style('border', d => isOn(d.id) ? '1px solid #1d1d23' : '1px solid #cccccc')
                 .on('click', (e, d) => { e.stopPropagation(); filterSelect(d.id, key) })
             rows.select('.source-p')
                 .style('font-weight', d => isOn(d.id) ? 500 : 400)
-                .style('color', d => isOn(d.id) ? '#36125d' : '#9597a6')
+                .style('color', d => isOn(d.id) ? '#1d1d23' : '#565867')
                 .html(d => d.label)
                 .on('click', (e, d) => { e.stopPropagation(); filterSelect(d.id, key) })
 
             const chips = allOn ? [{ id: 'all', label: 'All' }] : selected
-            const canRemove = !allOn && chips.length > 1         
+            const canRemove = !allOn
             d3.select('#' + key + '-selections').selectAll('.source-selection').data(chips, d => d.id)
                 .join(enter => {
                     const div = enter.append('div').classed('source-selection flex', true)
@@ -2565,7 +2656,7 @@ function GraphSection (props) {
                 drawAxisLabels(innerWidth, innerHeight, chartMargin, "Year", "Record counts")
             } 
         }
-    }, [countType,extent,stackData,graphSectionWidth,openFilters,showRootLine,labelsOpen,stackOrder])
+    }, [countType,extent,stackData,graphSectionWidth,openFilters,showRootLine,labelsOpen,stackOrder,splitPanels])
 
     // PERSON COUNTS
     useEffect(() => {
@@ -2845,8 +2936,8 @@ function GraphSection (props) {
                         .classed('labels btn marginRight', true) 
                         .attr('id', d => 'label-' + d[0])
                         .style('background-color','white')
-                        .style('box-shadow','0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.1)')
-                        .style('border', d => rootConcepts.includes(d[0]) ? '2px solid #7728ED' : 'none')
+                        .style('box-shadow', d => rootConcepts.includes(d[0]) ? 'var(--shadow-lift)' : 'var(--shadow-soft)')   // root: its purple border replaces the grey ring
+                        .style('border', d => rootConcepts.includes(d[0]) ? '1px solid #7728ED' : 'none')
                         .style('border-radius', '20px')
                         .style('transition','0.5s opacity')
                         .style('opacity', d => hovered.length > 0 && !hovered.includes(d[0]) ? 0.2 : 1)
@@ -2922,7 +3013,7 @@ function GraphSection (props) {
                     return labels  
                 }, update => {
                     update
-                        .style('border', d => rootConcepts.includes(d[0]) ? '2px solid #7728ED' : 'none')
+                        .style('border', d => rootConcepts.includes(d[0]) ? '1px solid #7728ED' : 'none')
                         .style('opacity', d => hovered.length > 0 && !hovered.includes(d[0]) ? 0.2 : 1)
                     bindLabelEvents(update)
                     bindActions(update)
@@ -3009,36 +3100,23 @@ function GraphSection (props) {
             <div id = "graph-section-container">
                 <div className = "selectionsContainer removeLeftShadow">
                     <div id = "year-filter">
-                        <div className = {`btn flex ${yearSelection ? "filterActive" : ""}`} onMouseEnter = {()=>d3.select('#reset-year').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-year').style('color','#c9c9d5')} style = {{padding: '4px 8px 4px 8px',borderRadius: '4px',marginBottom:4}} onClick = {() => resetZoom()}>
-                            <p className = 'filterLabel'>Time range</p>
-                            <FontAwesomeIcon style = {{display: yearSelection ? 'block' : 'none'}} className = "resetFilter fa-solid icon" id = "reset-year" icon={faX} />
-                        </div>
                         {rootExtent && document.getElementById('graph-section-container') && (
                             <YearFilter
                                 minYear={rootExtent[0]}
                                 maxYear={rootExtent[1]}
                                 yearSelection={yearSelection}
                                 setYearSelection={setYearSelection}
-                                width={document.getElementById('graph-section-container').clientWidth - 120}
+                                width={document.getElementById('graph-section-container').clientWidth - 265}   // room for the title and year inputs on the left
                                 resetZoom = {resetZoom}
                             />
                         )}    
                     </div>
                     <div className = 'filters' id = "graph-filters">
                         <div className = "filterContainerVert" id = "gender-container" style = {{display: filterData.gender ? filterData.gender.length === 0 ? 'none' : 'flex' : 'none'}}>
-                            <div className = {`btn flex ${!graphFilter.gender.includes(-1) ? "filterActive" : ""}`} onMouseEnter = {()=>d3.select('#reset-gender').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-gender').style('color','#c9c9d5')} style = {{padding: '4px 8px 4px 8px',borderRadius: '4px',marginBottom:4}}  
-                                onClick = {() => {
-                                    setGraphFilter(prev => ({
-                                        ...prev,
-                                        gender: [-1]
-                                }));}}
-                            >
-                                <p className = 'filterLabel'>Sex</p>
-                                <FontAwesomeIcon style = {{display: !graphFilter.gender.includes(-1) ? 'block' : 'none'}} className = "resetFilter fa-solid icon" id = "reset-gender" icon={faX} />    
-                            </div>
+                            {filterTitle('Sex', genderSummary(), () => setGraphFilter(prev => ({...prev, gender: [-1]})))}
                             <div className = "filterFlex" id = 'gender-filter'>
                                 <div className = "filter-viz" id = "gender-viz"><svg id = "gender-svg"></svg></div>
-                                <div className = "flex" id = "gender-labels" style = {{marginTop:2}} ></div>
+                                <div className = "flex band-track" id = "gender-labels"></div>
                             </div>
                             <div className = 'dropdownContainer' id = "gender-collapsed" style = {{visibility:'hidden',height:0}}>
                                 <div className = "dropdownHeader btn" id = "header-gender" onClick = {() => toggleDropdown('gender')}>
@@ -3051,19 +3129,10 @@ function GraphSection (props) {
                         </div>
 
                         <div className = "filterContainerVert" id = "age-container" style = {{display: filterData.age ? filterData.age.length === 0 ? 'none' : 'flex' : 'none'}}>
-                            <div className = {`btn flex ${!graphFilter.age.includes(-1) ? "filterActive" : ""}`} onMouseEnter = {()=>d3.select('#reset-age').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-age').style('color','#c9c9d5')} style = {{padding: '4px 8px 4px 8px',borderRadius: '4px',marginBottom:4}}  
-                                onClick = {() => {
-                                    setGraphFilter(prev => ({
-                                        ...prev,
-                                        age: [-1]
-                                }));}}
-                            >
-                                <p className = 'filterLabel'>Age</p>
-                                <FontAwesomeIcon style = {{display: !graphFilter.age.includes(-1) ? 'block' : 'none'}} className = "resetFilter fa-solid icon" id = "reset-age" icon={faX} />    
-                            </div>
+                            {filterTitle('Age', ageSummary(), () => setGraphFilter(prev => ({...prev, age: [-1]})))}
                             <div className = "filterFlex btn" id = "age-filter" onMouseDown = {(e) => ageBrush(e,'down')} onMouseUp = {(e) => ageBrush(e,'up')} onMouseMove = {(e) => ageBrush(e,'move')}>
                                 <div className = "filter-viz" id = "age-viz"></div>
-                                <div className = "flex" id = "age-labels" style = {{marginTop:2}}></div>
+                                <div className = "flex band-track" id = "age-labels"></div>
                             </div>
                             <div className = 'dropdownContainer' id = "age-collapsed" style = {{visibility:'hidden',height:0}}>
                                 <div className = "dropdownHeader btn" id = "header-age" onClick = {() => toggleDropdown('age')}>
@@ -3076,16 +3145,7 @@ function GraphSection (props) {
                         </div> 
 
                         <div className = "filterContainerVert" id = "source-container" style = {{display: filterData.source ? filterData.source.length === 0 ? 'none' : 'flex' : 'none',borderRight:'none',flexGrow:1}}>
-                            <div className = {`btn flex ${!graphFilter.source.includes(-1) ? "filterActive" : ""}`} onMouseEnter = {()=>d3.select('#reset-source').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-source').style('color','#c9c9d5')} style = {{padding: '4px 8px 4px 8px',borderRadius: '4px',marginBottom:4}}  
-                                onClick = {() => {
-                                    setGraphFilter(prev => ({
-                                        ...prev,
-                                        source: [-1]
-                                }));}}
-                            >
-                                <p className = 'filterLabel'>Visit type</p>
-                                <FontAwesomeIcon style = {{display: !graphFilter.source.includes(-1) ? 'block' : 'none'}} className = "resetFilter fa-solid icon" id = "reset-source" icon={faX} />    
-                            </div>
+                            {filterTitle('Visit type', sourceSummary(), () => setGraphFilter(prev => ({...prev, source: [-1]})))}
                             <div className = "filterFlex" style = {{width:'100%',alignItems:'flex-start'}}>
                                 <div className = "filter-viz filterFlex" id = "source-viz" style = {{width:'100%',alignItems:'flex-start'}}></div>
                                 <div className = 'dropdownContainer' id = "source-collapsed" style = {{visibility:'hidden',height:0}}>
@@ -3110,7 +3170,7 @@ function GraphSection (props) {
                             </div>
                         </div> 
 
-                        <div className = 'flex btn' id = 'open-btn' style = {{display:'none',position:'absolute',right:'0.75em',top:108}} 
+                        <div className = 'flex btn' id = 'open-btn' style = {{display:'none',position:'absolute',right:'0.75em',top:10}} 
                             onClick = {() => {
                                 d3.selectAll('.filter-viz').style('display', 'flex')
                                 d3.select('#source-collapsed').style('visibility','hidden').style("height",0)
@@ -3119,9 +3179,9 @@ function GraphSection (props) {
                                 setOpenFilters(true)
                             }}>
                             <p className = "textBtn" style = {{paddingRight:8}}>Expand filters</p>
-                            <FontAwesomeIcon className = "iconLg" icon={faCaretDown} style = {{marginBottom:2}}/>    
+                            <FontAwesomeIcon className = "filters-chevron" icon={faChevronDown} />    
                         </div>
-                        <div className = 'flex btn' id = 'close-btn' style = {{display:'flex',position:'absolute',right:'0.75em',top:108}} 
+                        <div className = 'flex btn' id = 'close-btn' style = {{display:'flex',position:'absolute',right:'0.75em',top:10}} 
                             onClick = {() => {
                                 d3.selectAll('.filter-viz').style('display', 'none')
                                 d3.select('#source-collapsed').style('visibility','visible').style('height','auto')
@@ -3130,16 +3190,16 @@ function GraphSection (props) {
                                 setOpenFilters(false)
                             }}>
                             <p className = 'textBtn' style = {{paddingRight:8}}>Collapse filters</p>
-                            <FontAwesomeIcon className = "iconLg" icon={faCaretUp} style = {{marginTop:2,opacity:1}}/>   
+                            <FontAwesomeIcon className = "filters-chevron open" icon={faChevronDown} />   
                         </div>
                     </div>     
                 </div>
                 <div className = 'flex' id = 'graphContainer' style = {{position: 'relative',flexDirection:'column'}}>
                     {/* <div className = 'toggle toggleSm' id = "viz-toggle" style = {{marginTop: '1em',display: countType === 'person' ? 'flex' : 'none'}}>
                         <div className = 'mainBtn slider' id='slider-viz'>''</div>
-                        <div className = 'btn toggle-itm' id = 'upset-toggle' onClick={() => {setPersonVizType('upset');moveSlider(0,100,'viz') }} style = {{fontWeight:personVizType === 'upset' ? 500 : 400,color:personVizType === 'upset' ? '#36126d' : '#9597a6'}}>Intersections</div>
-                        <div className = 'btn toggle-itm' id = 'prevalence-toggle' onClick={() => {setPersonVizType('prevalence');moveSlider(1,100,'viz') }} style = {{fontWeight:personVizType === 'prevalence' ? 500 : 400,color:personVizType === 'prevalence' ? '#36126d' : '#9597a6'}}>Prevalence</div>
-                        <div className = 'btn toggle-itm' id = 'incidence-toggle' onClick={() => {setPersonVizType('incidence');moveSlider(2,100,'viz') }} style = {{fontWeight:personVizType === 'incidence' ? 500 : 400,color:personVizType === 'incidence' ? '#36126d' : '#9597a6'}}>Incidence</div>
+                        <div className = 'btn toggle-itm' id = 'upset-toggle' onClick={() => {setPersonVizType('upset');moveSlider(0,100,'viz') }} style = {{fontWeight:personVizType === 'upset' ? 500 : 400,color:personVizType === 'upset' ? '#1d1d23' : '#565867'}}>Intersections</div>
+                        <div className = 'btn toggle-itm' id = 'prevalence-toggle' onClick={() => {setPersonVizType('prevalence');moveSlider(1,100,'viz') }} style = {{fontWeight:personVizType === 'prevalence' ? 500 : 400,color:personVizType === 'prevalence' ? '#1d1d23' : '#565867'}}>Prevalence</div>
+                        <div className = 'btn toggle-itm' id = 'incidence-toggle' onClick={() => {setPersonVizType('incidence');moveSlider(2,100,'viz') }} style = {{fontWeight:personVizType === 'incidence' ? 500 : 400,color:personVizType === 'incidence' ? '#1d1d23' : '#565867'}}>Incidence</div>
                     </div>   */}
                     {(graphLoading) && 
                         <div id = 'graph-loading-container'>
@@ -3162,21 +3222,29 @@ function GraphSection (props) {
                         </div>
                         <div id = "graph-container" ref={graphContainerRef} style = {{display: (countType === 'record' || countType === 'prevalence' || countType === 'incidence' || countType === 'measurement') && !graphLoading ? 'block' : 'none',position:'relative'}}>
                             <div className = 'flex' id = "rootline-container">
-                                <div className = {`btn flex ${yearSelection ? "filterActive" : "selectedText"}`} onMouseEnter = {()=>d3.select('#reset-year-graph').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-year-graph').style('color','#c9c9d5')} style = {{padding: '4px 8px 4px 8px',borderRadius: '4px',marginBottom:4}} onClick = {() => resetZoom()}>
+                                <div className = {`btn flex ${yearSelection ? "filterActive" : "selectedText"}`} onMouseEnter = {()=>d3.select('#reset-year-graph').style('color','#565867')} onMouseLeave = {()=>d3.select('#reset-year-graph').style('color','#c9c9d5')} style = {{padding: '4px 8px 4px 8px',borderRadius: '4px',marginBottom:4}} onClick = {() => resetZoom()}>
                                     <p className = 'filterLabel'>{extent && extent[0]+'-'+extent[1]}</p>
                                     <FontAwesomeIcon style = {{display: yearSelection ? 'block' : 'none'}} className = "resetFilter fa-solid icon" id = "reset-year-graph" icon={faX} />
                                 </div>
                                 <div className="flex" style={{gap: 10,display: countType === 'record' ? 'flex' : 'none'}}>
-                                    <p>Order by:</p>
-                                    <p className={`btn textBtn`} style={{ fontWeight: stackOrder === 'hierarchy' ? 500 : 400, color: stackOrder === 'hierarchy' ? '#36126d' : undefined }}
-                                        onClick={() => setStackOrder('hierarchy')}>Hierarchy</p>
-                                    <p className={`btn textBtn`} style={{ fontWeight: stackOrder === 'size' ? 500 : 400, color: stackOrder === 'size' ? '#36126d' : undefined }}
-                                        onClick={() => setStackOrder('size')}>Size</p>
+                                    {splitGroups && <div className = "flex split-switch-container" title = "Show each hierarchy in its own panel with its own y-axis">
+                                        <p className = {`order-label ${splitOn ? 'on' : ''}`}>Split view</p>
+                                        <label className = "rootline-switch">
+                                            <input type = "checkbox" checked = {splitOn} onChange = {e => setSplitPref(e.target.checked ? 'on' : 'off')} />
+                                            <span className = "rootline-slider"></span>
+                                        </label>
+                                    </div>}
+                                    <p className = "order-label">Order by</p>
+                                    <div className = 'toggle' id = "order-toggle">
+                                        <div className = 'mainBtn slider' id = 'slider-order'>''</div>
+                                        <div className = 'btn toggle-itm' role = 'button' aria-pressed = {stackOrder === 'hierarchy'} id = 'order-hierarchy' onClick = {() => setStackOrder('hierarchy')} style = {{fontWeight: stackOrder === 'hierarchy' ? 500 : 400, color: stackOrder === 'hierarchy' ? '#1d1d23' : '#565867'}}>Hierarchy</div>
+                                        <div className = 'btn toggle-itm' role = 'button' aria-pressed = {stackOrder === 'size'} id = 'order-size' onClick = {() => setStackOrder('size')} style = {{fontWeight: stackOrder === 'size' ? 500 : 400, color: stackOrder === 'size' ? '#1d1d23' : '#565867'}}>Size</div>
+                                    </div>
                                 </div>
                                 <div className='flex' style = {{display: countType === 'record' ? 'flex' : 'none'}}>
                                     <div className = 'flex btn' style = {{pointerEvents:showRootLine ? 'all' : 'none'}} onMouseEnter={() => {setHovered(['rootline'])}} onMouseLeave={() => {setHovered([])}}>
                                         <img className = 'marginRightLg' id = "rootline-icon" style = {{opacity:showRootLine ? 1 : 0.3}} src={rootLineIcon} alt="root descendants line icon"/>
-                                        <p className={`marginRight ${showRootLine ? 'selectedText' : ''}`} style = {{color:showRootLine ? '#36126d' : '#9597a6'}}>Total Descendant Counts</p>    
+                                        <p className={`marginRight ${showRootLine ? 'selectedText' : ''}`} style = {{color:showRootLine ? '#1d1d23' : '#565867'}}>Total Descendant Counts</p>    
                                     </div>
                                     <label className="rootline-switch">
                                         <input

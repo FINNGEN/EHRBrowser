@@ -535,6 +535,7 @@ function Visualization (props) {
                 inclusions = {inclusions}
                 generateColor = {generateColor}
                 rootLine = {rootLine}
+                rootLineFor = {props.rootLineFor}
                 // setRoot = {setRoot}
                 // ageData = {ageData}
                 // genderData = {genderData}

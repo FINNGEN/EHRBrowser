@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useMemo, useRef } from 'react';
 import { Navigate, Routes, Route, useNavigate, useParams, useLocation } from 'react-router-dom';
 import '@fortawesome/fontawesome-free/css/all.min.css';
-import finngen from './img/finnGen_logo.svg'
 import CryptoJS from "crypto-js";
 import Header from './components/header'
 import Visualization from './components/visualization'
@@ -57,7 +56,7 @@ function App() {
   const [descendantsFilter, setDescendantsFilter] = useState([])
   const [excludeList, setExcludeList] = useState([])
   const [pruned, setPruned] = useState(false)
-  // const navigate = useNavigate()
+  const navigate = useNavigate()
   const [loading, setLoading] = useState(false)
   const [poset, setPoset] = useState()
   const [subsumesData, setsubsumesData] = useState()
@@ -96,6 +95,8 @@ function App() {
   const [personData,setPersonData] = useState()
   const [personFilterData,setPersonFilterData] = useState()
   const [graphLoading,setGraphLoading] = useState(false)
+  // concept ids in the current root that the API reports as not in the data (HTTP 400)
+  const [missingConcepts, setMissingConcepts] = useState([])
   const [personVizType,setPersonVizType] = useState('upset')
   const [isMeasurement,setIsMeasurement] = useState()
   const [measurementData,setMeasurementData] = useState([])
@@ -657,9 +658,13 @@ function App() {
     return d3.hsl(hsl.h, s, l).toString()
   }
 
+  // toggles: put the white slider exactly over the selected tab (measured, so it works whatever the tab widths)
   function moveSlider(index,w,id) {
-      const buffer = id === 'view' ? 1 : 0
-      d3.select('#slider-'+id).style('transform',`translateX(${index * (w+buffer)}%)`)
+      const slider = document.getElementById('slider-'+id)
+      const tab = slider && slider.parentElement.querySelectorAll('.toggle-itm')[index]
+      if (!tab || tab.offsetWidth === 0) return   // toggle not shown yet: the owner re-positions it once visible
+      slider.style.left = tab.offsetLeft + 'px'
+      slider.style.width = tab.offsetWidth + 'px'
   }
 
   function getCounts(data,col) {
@@ -994,13 +999,32 @@ function App() {
     const {matrix,nodes} = po.domFromEdges(fullEdges)
     const fullPoset = po.createPoset(matrix,nodes)
 
+    let colorEdges = data.concept_relationships
+      .filter(d => d.levels !== "Mapped from" && d.levels !== "Maps to" && d.levels !== '-1')
+      .map(d => d.levels === "-1" ? ({...d,parent_concept_id: d.child_concept_id,child_concept_id: d.parent_concept_id}) : d)
+      .map(d => ([d.parent_concept_id.toString(),d.child_concept_id.toString()]))
+    if (colorEdges.length > 1) colorEdges = colorEdges.filter(d => d[0] !== d[1])
+    const obj = po.domFromEdges(colorEdges)
+    const colorPoset = po.createPoset(obj.matrix,obj.nodes)
+
     // coloring 
-    fullPoset.enrich().setLayers().color()
-    const layers = [...fullPoset.layers]
+    colorPoset.enrich().setLayers().color()
+    const layers = [...colorPoset.layers]
     const depthScale = d3.scaleLinear(d3.extent(layers.map((l,i)=>i)), [20,70])
-    fullPoset.elements.forEach(name => {
+    colorPoset.elements.forEach(name => {
       distances[name] = layers.findIndex(i => i.includes(name))
-      colors[name] = `hsl(${fullPoset.featureOf(name,'pTheta')},${fullPoset.featureOf(name,'pAlpha')*100}%,${depthScale(distances[name])}%)` 
+      colors[name] = `hsl(${colorPoset.featureOf(name,'pTheta')},${colorPoset.featureOf(name,'pAlpha')*100}%,${depthScale(distances[name])}%)` 
+    })
+
+    // distances
+    fullPoset.enrich().setLayers().color()
+    const fullLayers = [...fullPoset.layers]
+    const fullDepthScale = d3.scaleLinear(d3.extent(fullLayers.map((l,i)=>i)), [20,70])
+    fullPoset.elements.forEach(name => {
+      distances[name] = fullLayers.findIndex(i => i.includes(name))
+      // fallback for nodes the color poset leaves out (e.g. a concept-set root with no descendants,
+      // whose only edge is the self-edge that gets filtered out)
+      if (!colors[name]) colors[name] = `hsl(${fullPoset.featureOf(name,'pTheta')},${fullPoset.featureOf(name,'pAlpha')*100}%,${fullDepthScale(distances[name])}%)`
     })
 
     // subspace posets
@@ -1332,6 +1356,7 @@ function App() {
     let cleanup = () => {}
     // clear any previous 'Concept not found' overlay: it covers the whole screen until hidden
     d3.select('#error-message').style('display','none')
+    setMissingConcepts([])
     setLoading(true)
     moveSlider(0,0,'relationship')
     moveSlider(0,0,'view')
@@ -1353,61 +1378,53 @@ function App() {
         setDescendantsFilter(expression.filter(e => !e.descendants).map(e => e.name))
         setExcludeList(expression.filter(e => e.exclude).map(e => e.name))
       }
+      // fetch one endpoint for every root concept; a 400 means the concept isn't in the data
+      const fetchAll = endpoint => Promise.all(rootArray.map(r =>
+        fetch(`${API_BASE_URL}/${endpoint}?conceptId=${r}`, { signal })
+          .then(res => {
+            if (res.status === 400) return { id: r, missing: true }
+            if (!res.ok) throw new Error(`HTTP ${res.status} for conceptId ${r}`)
+            return res.json().then(data => ({ id: r, data }))
+          })
+      ))
+      // some concepts missing: show the missing-concepts panel instead of loading a partial set
+      const handleMissing = results => {
+        const missing = results.filter(x => x.missing).map(x => x.id)
+        if (missing.length === 0) return false
+        console.error('Concepts not found:', missing)
+        controller.abort()   // the other request group belongs to a set that won't be shown
+        setMissingConcepts(missing)
+        setLoading(false)
+        setGraphLoading(false)
+        return true
+      }
+      const handleError = err => {
+        if (isAbort(err)) return
+        setLoading(false)
+        setGraphLoading(false)
+        console.error("Fetch failed:", err.message)
+        d3.select('#error-message').style('display','flex')
+      }
       // concept relationships
-      Promise.all(
-        rootArray.map(r =>
-          fetch(`${API_BASE_URL}/getConceptRelationships?conceptId=${r}`, { signal })
-            .then(res => {
-              if (!res.ok && !signal.aborted) {
-                setLoading(false)
-                d3.select('#error-message').style('display','flex')
-                throw new Error(`HTTP ${res.status} for conceptId ${r}`)
-              }
-              return res.json()
-            })
-        )
-      )
-      .then(data => {
-        if (signal.aborted) return
-        console.log('tree data received',data)
-        setTreeDataArray(data)
-        setLoading(false)
-      })
-      .catch(err => {
-        if (isAbort(err)) return
-        setLoading(false)
-        setGraphLoading(false)
-        console.error("Fetch failed:", err.message)
-        d3.select('#error-message').style('display','flex')
-      })  
+      fetchAll('getConceptRelationships')
+        .then(results => {
+          if (signal.aborted || handleMissing(results)) return
+          const data = results.map(x => x.data)
+          console.log('tree data received',data)
+          setTreeDataArray(data)
+          setLoading(false)
+        })
+        .catch(handleError)
       // code counts
-      Promise.all(
-        rootArray.map(r =>
-          fetch(`${API_BASE_URL}/getCodeCountsStratified?conceptId=${r}`, { signal })
-            .then(res => {
-              if (!res.ok && !signal.aborted) {
-                setLoading(false)
-                setGraphLoading(false)
-                d3.select('#error-message').style('display','flex')
-                throw new Error(`HTTP ${res.status} for conceptId ${r}`)
-              }
-              return res.json()
-            })
-        )
-      )
-      .then(data => {
-        if (signal.aborted) return
-        console.log('counts data received',data)
-        setCountsDataArray(data)
-        setGraphLoading(false)
-      })
-      .catch(err => {
-        if (isAbort(err)) return
-        setLoading(false)
-        setGraphLoading(false)
-        console.error("Fetch failed:", err.message)
-        d3.select('#error-message').style('display','flex')
-      })  
+      fetchAll('getCodeCountsStratified')
+        .then(results => {
+          if (signal.aborted || handleMissing(results)) return
+          const data = results.map(x => x.data)
+          console.log('counts data received',data)
+          setCountsDataArray(data)
+          setGraphLoading(false)
+        })
+        .catch(handleError)
     }
     return () => cleanup()
   },[root])
@@ -1490,12 +1507,16 @@ function App() {
   // set record root line on initial data load
   useEffect(()=>{
     if (countsData && fullTree.nodes) {
-      console.log('create initial graph',countsData) 
+      // when a concept is added to a loaded set, the new counts can arrive before the new tree is built:
+      // wait until the tree holds every root (this effect runs again on the fullTree change)
+      const treeNodeMap = new Map(fullTree.nodes.map(n => [n.name, n]))
+      if (!rootConcepts.every(r => treeNodeMap.has(r))) return
+      console.log('create initial graph',countsData)
 
       // root line
       let rootDescendants = []
-      rootConcepts.forEach(root => rootDescendants.push(...fullTree.nodes.find(n => n.name === root).descendants))
-      rootDescendants = rootDescendants.filter((e,n,l) => l.indexOf(e) === n).filter(d => fullTree.nodes.find(n => n.name === d).record_counts !== 0)
+      rootConcepts.forEach(root => rootDescendants.push(...treeNodeMap.get(root).descendants))
+      rootDescendants = rootDescendants.filter((e,n,l) => l.indexOf(e) === n).filter(d => treeNodeMap.get(d).record_counts !== 0)
       const data = countsData.filter(e => rootDescendants.includes(e.concept_id))
       const rootExtentData = d3.extent(data.map(d => d.calendar_year))
       let rootLineData = d3.flatRollup(
@@ -1507,6 +1528,17 @@ function App() {
       setRootExtent(rootExtentData) 
     }
   },[countsData,fullTree])
+
+  // total descendant record counts per year for some of the roots (used by the split record counts view:
+  // each panel's total line covers only its own roots; descendants shared between them are counted once)
+  function rootLineFor(roots) {
+    if (!countsData || !fullTree.nodes) return []
+    const treeNodeMap = new Map(fullTree.nodes.map(n => [n.name, n]))
+    const desc = new Set()
+    roots.forEach(r => (treeNodeMap.get(r)?.descendants || [r]).forEach(d => desc.add(d)))
+    const data = countsData.filter(e => desc.has(e.concept_id) && treeNodeMap.get(e.concept_id)?.record_counts !== 0)
+    return d3.flatRollup(data, v => d3.sum(v, d => d.node_record_counts), d => d.calendar_year).sort((a, b) => a[0] - b[0])
+  }
 
   // set selected concepts on initial data load and when nodes change
   useEffect(()=> {
@@ -1723,6 +1755,13 @@ function App() {
     }
   },[countType])
 
+  // reload the set without the concepts the API couldn't find
+  function loadWithoutMissing() {
+    const remaining = root.split(',').filter(id => !missingConcepts.includes(Number(id)))
+    setExpression(prev => prev.filter(e => !missingConcepts.includes(Number(e.name))))
+    navigate(remaining.length > 0 ? `/${remaining.join(',')}` : '/')
+  }
+
   useEffect(()=>{
     if (yearSelection) {
       setExtent(yearSelection)
@@ -1762,13 +1801,40 @@ function App() {
         updateInclusions = {updateInclusions}
         nodes = {nodes}
         isMeasurement = {isMeasurement}
+        missingConcepts = {missingConcepts}
       />
-      {(conceptList.length > 0 && !root) && <div className = "loading"><img style = {{width:60,opacity: 0.2}} src={finngen} alt="Finngen logo"/></div>}
       {(!conceptList || loading || initialPrune) && <div className = "loading" style={{ fontSize: '20px' }}>
         <div id = "loading-animation" class="lds-grid" style = {{visibility: 'visible'}}><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
         <p id = "loading-text">{!conceptList ? 'Loading search' : 'Loading visualization'}</p>
       </div>}
       <div style = {{display: 'none'}} id = "error-message">Concept not found</div>
+      {root && missingConcepts.length > 0 && (() => {
+        const ids = root.split(',')
+        const allMissing = ids.every(id => missingConcepts.includes(Number(id)))
+        return <div className = "loading" id = "missing-overlay">
+          <div id = "missing-panel">
+            <h2>{allMissing ? (ids.length > 1 ? 'These concepts cannot be found' : 'This concept cannot be found') : 'Some concepts in this set cannot be found'}</h2>
+            <div id = "missing-chips">
+              {ids.map(id => {
+                const missing = missingConcepts.includes(Number(id))
+                const info = conceptList.find(c => c.concept_id === Number(id))
+                return <div key = {id} className = {`set-chip ${missing ? 'missing-chip' : ''}`}>
+                  {info
+                    ? <div className = "set-chip-main">
+                        <span className = "label-text selectedText">{info.concept_name}</span>
+                        <span className = "label-code num">{info.concept_code}</span>
+                        <span className = "label-vocab">{info.vocabulary_id}</span>
+                      </div>
+                    : <div className = "set-chip-main"><span className = "label-text selectedText">Concept Id <span className = "num">{id}</span></span></div>}
+                </div>
+              })}
+            </div>
+            <button className = "btn mainBtn" id = "missing-load-btn" onClick = {loadWithoutMissing}>
+              {allMissing ? 'Back to search' : `Load without missing concept${missingConcepts.length > 1 ? 's' : ''}`}
+            </button>
+          </div>
+        </div>
+      })()}
       <div id = "content" style={{ visibility: loading ? 'hidden' : 'visible'}}>
         <Routes>
           <Route path="/" element={<Navigate to="/" replace />} />
@@ -1801,6 +1867,7 @@ function App() {
               setZoomedNodes = {setZoomedNodes}
               setZoomedLinks = {setZoomedLinks}
               rootLine = {rootLine}
+              rootLineFor = {rootLineFor}
               relationship = {relationship}
               setRelationship = {setRelationship}
               levelFilter = {levelFilter}
