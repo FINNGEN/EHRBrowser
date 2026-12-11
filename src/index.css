@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@100..800&display=swap');
 body {
   margin: 0;
   padding: 0;
@@ -13,7 +14,7 @@ body {
   background-color: 'white';
   font-size: 10px;
   user-select: none;
-  color: #565867;
+  color: var(--text-light);
 }
 :root {
     --darkpurple: #170540;
@@ -23,9 +24,10 @@ body {
     --background: #EBECED;
     --lightbackground: #EBECED90;
     --darkbackground: #ccd3d890;
-    --text: #170540;
+    --text: #1d1d23;          /* main text: dark */
+    --text-light: #565867;    /* main text: light (inactive toggle text) */
     /* --text: #21295C; */
-    --textmedium: #717185;
+    --textmedium: var(--text-light);
     --textlight: #191a1c85;
     --textlightest: #c0c0c9;
     --grey: #c2cad1;
@@ -73,12 +75,12 @@ p {
 h1 {
   font-size: 12px;
   font-weight: 500;
-  color: #36126d;
+  color: var(--text);
   margin: 0;
 }
 .selectedText {
   font-weight: 500;  
-  color: #36126d;
+  color: var(--text);
   margin: 0;  
 }
 h3 {
@@ -162,6 +164,10 @@ h4 {
   margin-top: 20px;
   margin-left: 7px; 
 }
+/* landing page: search data failed to load */
+#search-retry-btn {
+  margin-top: 16px;
+}
 #graph-loading-text {
   font-size: 14px;
   color: #7728ED;
@@ -171,7 +177,7 @@ h4 {
 }
 .conceptName {
   font-weight: 500;
-  color: #36126d;
+  color: var(--text);
 }
 .conceptCode {
   font-weight: 500;
@@ -195,33 +201,41 @@ h4 {
 }
 .rootLabel {
   background-color: white;
-  box-shadow: 0px 0px 6px rgba(0, 0, 0, 0.12); 
+  box-shadow: var(--shadow-soft); 
 }
 .icon {
   font-size: 9px;
   color: #c9c9d5;
-  /* color: #36126d; */
+  /* color: #1d1d23; */
   cursor: pointer;
   /* opacity: 0.3; */
 }
 .icon:hover {
   /* opacity: 1; */
-  color: #9597a6;
+  color: var(--text-light);
 }
 .iconLg {
   font-size: 13px;
-  color: #c9c9d5;
+  color: var(--text-light);
   cursor: pointer;
   /* opacity: 0.3; */
 }
 .iconLg:hover {
   /* opacity: 1; */
-  color: #9597a6;
+  color: var(--text-light);
+}
+/* "Select concept" magnifying glasses (tooltip, sidebar lists, graph labels): light grey, darker on hover */
+.iconLg.fa-search {
+  font-size: 12px;           /* 1px under .iconLg (tooltip, graph labels); the list rows set their own size below */
+  transition: color .15s;
+}
+.iconLg.fa-search:hover {
+  color: var(--text);
 }
 /* open/close toggles: the "open" state (caret up) stays dark; only the "closed" caret down darkens on hover */
 .icon.fa-caret-up,
 .iconLg.fa-caret-up {
-  color: #9597a6;
+  color: var(--text-light);
 }
 .btn {
   cursor: pointer;
@@ -239,32 +253,32 @@ h4 {
   box-shadow: none;
 }
 .greyBtn:hover {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  box-shadow: var(--shadow-soft);
   font-weight: 500;
-  color: #36126d;
+  color: var(--text);
 }
 .searchAsBtn {
   border-radius: 5px;
   background-color: white !important; 
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-soft);
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 500;
   border: none;
-  color: #36126d;  
+  color: var(--text);  
 }
 .mainBtn {
   border-radius: 5px;
   background-color: white; 
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-soft);
   padding: 10px 14px 10px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 500;
   border: none;
-  color: #36126d;
+  color: var(--text);
 }
 #slider-viz {
   padding: 8px 14px 8px 14px !important;  
@@ -287,7 +301,7 @@ h4 {
   justify-content: center;
   font-size: 10px;
   border: none;
-  background-color: #f2f2f4;
+  background-color: #e9e9ec;
   height: 26px;
   padding: 3px 0px 3px 0px; 
   z-index: 500;
@@ -305,25 +319,25 @@ h4 {
   justify-content: center;
   z-index: 800;
   font-weight: 400;
-  color: #9597a6;
+  color: var(--text-light);
   border-radius: 5px;
   box-shadow: none;
 }
 .toggle-itm:hover {
   font-weight: 500 !important;
-  color: #36126d !important;
+  color: var(--text) !important;
   /* box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 8px rgba(0, 0, 0, 0.05); */
 }
 .textBtn {
   font-weight: 400;
-  color: #9597a6;
+  color: var(--text-light);
 }
 .textBtn:hover {
   font-weight: 500;
-  color: #36126d;
+  color: var(--text);
 }
 .dropShadow {
-  box-shadow : 0 8px 24px rgba(0, 0, 0, 0.12), 0 2px 6px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-float);
 }
 .toolTip {
   position: absolute;
@@ -334,31 +348,37 @@ h4 {
   transition: 0.5s opacity;
   pointer-events: none;
   z-index: 600;
-  color: #36126d;
+  color: var(--text);
   user-select: text !important;
-}
-.actionLabel {
-  position: absolute;
-  background-color: #9597a6;
-  border-radius: 4px;
-  padding: 4px;
-  opacity: 0;
-  transition: 0.5s opacity;
-  pointer-events: none;
-  z-index: 800;
-  color: white;  
 }
 #confirmation-popup {
   z-index: 1000;
 }
+/* multi-select tick box (search vocabularies, Class, graph filter dropdowns): same look as the
+   Visit type category boxes. Toggle .checked on the box; it holds an <i class="fa-solid fa-check"> */
 .checkBox {
-  width: 9px;
-  height: 9px;
-  border-radius: 6px;
-  border: 1px solid #e8e8e8;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #c4c4cc;
+  background-color: transparent;
   cursor: pointer;
   flex-shrink: 0;
   margin-right: 4px;
+}
+.checkBox.checked {
+  border-color: #9597a6;
+}
+.checkBox i {
+  display: none;
+  color: var(--text);
+  font-size: 8px;
+}
+.checkBox.checked i {
+  display: block;
 }
 .highlight {
   font-weight: 500;
@@ -390,13 +410,105 @@ h4 {
   height: 40px;
 }
 .filters {
+  position: relative;        /* anchors the Collapse / Expand filters button (top right of the filter row) */
   max-width: 100%;
   min-height: 50px;
   height: auto;
-  border-bottom: 1px solid #d3d3dd;
+  border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: flex-start;
+}
+/* filter titles: the filter's name, then (when on) a white chip with the selection and a round clear button */
+.filter-title {
+  padding: 4px 8px;
+  border-radius: 4px;
+  margin-bottom: 4px;
+  white-space: nowrap;
+}
+/* graph Sex / Age / Visit type: name + chip on one row; the name keeps its size, the chip shrinks and scrolls */
+.filter-title-row {
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: 10px;
+  min-height: 22px;            /* same height with or without the chip, so the chart below doesn't jump */
+}
+.filter-title-row .filter-name {
+  flex-shrink: 0;
+  padding: 4px 8px 4px 0;
+  color: var(--text-light);
+}
+.filter-title-row.active .filter-name {
+  color: var(--text);
+  font-weight: 500;
+}
+.filter-title-row .filter-title {
+  margin-bottom: 0;
+}
+/* Sex / Age / Visit type: the title never sets the container's width (the chart does);
+   width 0 + min-width 100% fills the container without counting toward its size */
+.filter-title-slot {
+  display: flex;
+  width: 0;
+  min-width: 100%;
+}
+.filter-title-slot .filter-title {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* Visit type: stop before the (absolutely positioned) Collapse filters button; long selections scroll inside the chip.
+   sizeSourceTitle() in graphSection.jsx sets the exact max-width; this is only the fallback before it runs */
+#source-container .filter-title-row {
+  max-width: calc(100% - 70px);
+  box-sizing: border-box;
+}
+.filter-title .filterLabel {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;      /* scrolls with trackpad / shift+wheel, no visible scrollbar */
+}
+.filter-title .filterLabel::-webkit-scrollbar {
+  display: none;
+}
+.filter-title.filterActive .filterLabel {
+  color: var(--text);
+}
+.filter-title.filterActive {
+  padding: 3px 4px 3px 8px;   /* room for the round clear button */
+}
+.filter-clear {
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background-color: #e4e4e7;
+  color: #3f3f46;
+  font-size: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+/* round clear buttons: give the x icon a square whole-pixel box so it lands evenly in the circle */
+.filter-clear svg,
+.year-clear svg {
+  width: 6px;
+  height: 6px;
+}
+/* sidebar Level / Class titles: light grey when off, dark grey when a filter is set, with the same round clear button */
+.sidebar-filter-title .filterLabel {
+  color: var(--text-light);
+}
+.sidebar-filter-title.active .filterLabel {
+  color: var(--text);
+  font-weight: 500;
+}
+.sidebar-filter-title:hover .filter-clear,
+.filter-title:hover .filter-clear {
+  background-color: #d4d4d8;
+  color: var(--text);
 }
 .resetFilter {
   margin-left: 5px;
@@ -420,7 +532,7 @@ h4 {
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between; 
-  border-right: 1px solid #d3d3dd80;
+  margin-right: 12px;               /* spacing between Sex / Age / Visit type (no divider lines) */
   padding-top: 7px;
   padding-left: 1em;
   padding-bottom: 7px;
@@ -428,6 +540,7 @@ h4 {
 }
 .filterLabel {
   /* font-size: 9px; */
+  color: var(--text-light);            /* filter titles while off (active titles take the chip's near-black) */
   white-space: nowrap;
   margin: 0;
   /* opacity: 0.5; */
@@ -459,6 +572,12 @@ h4 {
 .dropdownHeader-flexPadding {
   padding: 3px 2px 3px 1px !important;
 }
+/* a dropdown header holding selection chips becomes a grey track, so the white chips sit inside it */
+.dropdownHeader.dropdownHeader-flexPadding {
+  background-color: #e4e4e7;   /* same as the band tracks, so it shows on the grey filter strip */
+  border-color: transparent;
+  box-shadow: none;
+}
 
 
 .filterBtn {
@@ -480,7 +599,7 @@ h4 {
   border-radius: 0px 4px 4px 0px;
 }
 .filterActiveDrag {
-  color: #36126d;
+  color: var(--text);
   font-weight: 500;  
   background-color: #f8f6fe;
   fill: #f8f6fe;
@@ -490,7 +609,7 @@ h4 {
   border-left: 1px solid #ddd4f7;
 }
 .filterInactiveDrag {
-  color: #9597a6;
+  color: var(--text-light);
   font-weight: 400;
   background-color: white;
   fill: white;
@@ -499,16 +618,19 @@ h4 {
   border-bottom: 1px solid #ecedf0;
   border-left: 1px solid #ecedf0;
 }
+/* active filter (titles, dropdown headers, selection chips): white with a drop shadow, like the toggle tabs.
+   The border stays (transparent) so turning a filter on doesn't shift the layout. */
 .filterActive {
-  color: #36126d;
-  font-weight: 500;  
-  background-color: #f8f6fe;
-  fill: #f8f6fe;
-  border: 1px solid #ddd4f7;
-  stroke: #ddd4f7;
+  color: var(--text);
+  font-weight: 500;
+  background-color: white;
+  fill: white;
+  border: 1px solid transparent;
+  stroke: #d3d3dd;
+  box-shadow: var(--shadow-soft);
 }
 .filterInactive {
-  color: #9597a6;
+  color: var(--text-light);
   font-weight: 400;
   background-color: white;
   fill: white;
@@ -522,14 +644,14 @@ h4 {
   border-right: 1px solid #ecedf0;
 }
 .filterHoverActive {
-  color: #36126d !important;
+  color: var(--text) !important;
   font-weight: 500 !important;  
   background-color: #f8f6fe !important;
   border: 1px solid #ddd4f7 !important;
   fill: #c9c9d5 !important;
 }
 .filterHoverInactive {
-  color: #9597a6;
+  color: var(--text-light);
   background-color: white !important;
   font-weight: 400 !important;
   border: 1px solid #ecedf0;
@@ -537,8 +659,8 @@ h4 {
 
 
 /* .labelActive {
-  color: #36126d !important;
-  fill: #36126d !important;
+  color: var(--text) !important;
+  fill: #1d1d23 !important;
 } */
 .vizLabel {
   font-size: 8px;
@@ -548,29 +670,84 @@ h4 {
 }
 
 
-.vizHoverActive {
-  fill: #c9c9d5 !important;
-  background-color: #c9c9d5 !important; 
-  color: #36126d !important;
-  font-weight: 500 !important;  
-}
-.vizHoverInactive {
-  background-color: #e8e8e8 !important;
-  fill: #e8e8e8 !important;  
-  color: #565867 !important;
-  font-weight: 400 !important;
-}
+/* filter bars / pie slices: selected = white with a drop shadow, unselected = grey */
 .vizActive {
-  fill: #c9c9d5;
-  background-color: #c9c9d5; 
-  color: #36126d;
-  font-weight: 500;  
+  fill: white;
+  background-color: white;
+  box-shadow: var(--shadow-soft);
+  color: var(--text);
+  font-weight: 500;
 }
 .vizInactive {
-  background-color: #e8e8e8;
-  fill: #e8e8e8;  
-  color: #565867;
-  font-weight: 400;  
+  background-color: #dddde2;   /* unselected bar / pie slice: visible on the grey filter strip */
+  fill: #dddde2;
+  box-shadow: none;
+  color: var(--text-light);
+  font-weight: 400;
+}
+/* pie: a white line between the slices (each slice's white outline; the selected slice draws its grey border on top) */
+path.viz {
+  stroke-width: 3px;
+}
+path.vizInactive {
+  stroke: var(--strip);
+}
+path.vizActive {
+  stroke: #a1a1aa;              /* same border as the time range handles */
+  stroke-width: 1.5px;
+  stroke-linejoin: round;
+}
+path.vizHoverActive {
+  stroke: #a1a1aa !important;
+  stroke-width: 1.5px !important;   /* hover preview matches the selected outline */
+}
+/* hover preview: what a click would do */
+.vizHoverActive {
+  fill: white !important;
+  background-color: white !important;
+  box-shadow: var(--shadow-soft) !important;
+  stroke: #d3d3dd !important;
+  color: var(--text) !important;
+}
+.vizHoverInactive {
+  background-color: #e3e3e7 !important;
+  fill: #e3e3e7 !important;
+  box-shadow: none !important;
+  color: var(--text-light) !important;
+}
+/* age / sex band buttons: a grey track with the selected bands as white raised tabs */
+.band-track {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin-top: 4px;
+  border-radius: 6px;
+  background-color: #e4e4e7;        /* band track: a step darker than the filter strip */
+}
+.band {
+  width: 42px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 9px;
+  color: var(--text-light);
+  background-color: transparent;
+  transition: background-color 0.15s, color 0.15s;
+}
+.band.gender {
+  width: 44px;
+}
+.band.bandHover {
+  color: var(--text);
+  background-color: rgba(255, 255, 255, 0.6);
+}
+.band.bandOn {
+  color: var(--text);
+  font-weight: 500;
+  background-color: white;
+  box-shadow: var(--shadow-soft);
+}
+.band.bandOn.bandHover {
+  box-shadow: var(--shadow-soft-hover);
 }
 .viz {
   border-right: 1px solid white;  
@@ -593,8 +770,9 @@ h4 {
 .dropdownTitleEl {
   font-size: 9px;
   border-radius: 3px;
-  background-color: #f8f6fe;
-  border: 1px solid #ddd4f7;
+  background-color: white;
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-soft);
   padding: 2px 6px 2px 6px;
   height: 16px;
   margin-right: 3px;
@@ -637,10 +815,10 @@ h4 {
 }
 /* header count-type dropdown (compact header) */
 .counts-option {
-  color: #9597a6;
+  color: var(--text-light);
 }
 .counts-option:hover {
-  color: #36126d;
+  color: var(--text);
   font-weight: 500;
 }
 .filterFlex {
@@ -661,7 +839,7 @@ h4 {
   padding: 3px;
   border-radius: 4px;
   z-index: 500;
-  color: #9597a6;
+  color: var(--text-light);
   font-weight: 400;
   border: 1px solid #ecedf0;
 }
@@ -677,14 +855,18 @@ h4 {
   margin-right: 6px;
 }
 .num {
-  font-family: "roboto-mono", monospace;
+  font-family: "JetBrains Mono", monospace;
   font-style: normal;
 }
 .questionMark {
+  box-sizing: border-box;
   border-radius: 50%;
-  background-color: #f2f2f4;
-  width: 14px;
-  height: 14px;
+  border: 1px solid #d4d4d8;
+  background-color: white;
+  color: #3f3f45;
+  font-weight: 600;
+  width: 16px;
+  height: 16px;
   font-size: 10px;
 }
 .checkMarkBox {
@@ -698,7 +880,7 @@ h4 {
   cursor: pointer;
 }
 .checkMarkBox i {
-  color: #36126d;
+  color: var(--text);
   font-size: 10px;
 }
 
@@ -716,7 +898,7 @@ h4 {
   z-index: 1000;
   overflow: visible;
   justify-content: flex-start;
-  border-bottom: 1px solid #d3d3dd;
+  border-bottom: 1px solid var(--line);
   z-index: 3000;
   gap: 16px;
   /* box-shadow: 0px 0px 2px rgba(0, 0, 0, 0.2);   */
@@ -729,6 +911,7 @@ h4 {
   justify-content: flex-start;
 }
 #header-title img {
+  cursor: pointer;   /* the logo is a 'start over' link back to the landing page */
   height: 44px;
   margin-right: 1em;
 }
@@ -736,7 +919,7 @@ h4 {
   position: relative;
   flex: 1 1 0;
   min-width: 56px;          
-  max-width: 700px;
+  max-width: 800px;
   display: flex;
   left: auto;
   top: auto;
@@ -744,6 +927,197 @@ h4 {
 }
 #search-container:has(.searchAsBtn) {
   flex: 0 0 auto;
+}
+/* landing page (no root yet): the same search sits in the middle of the page */
+#search-container.landing {
+  position: fixed;
+  top: 32%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: min(760px, 90vw);
+  max-width: none;
+  flex: none;
+  align-items: flex-start;
+}
+/* landing page before the search data loads: nothing but App's loader (no greyed-out search) */
+#search-container.search-pending {
+  visibility: hidden;
+}
+#search-container.landing #input-container {
+  width: auto;
+}
+#landing-logo {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 30px;
+  width: 44px;
+  opacity: 0.2;
+}
+#load-viz-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 12px;
+  margin-left: 1em;
+  background-color: #7728ED;
+  color: white;
+}
+#load-viz-btn:hover {
+  background-color: #5b1cc4;
+}
+/* Paste Concept Set (+ Load Visualization below it on the landing page) */
+#upload-actions {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+}
+/* landing: under Paste Concept Set, at least as wide as it, without taking room from the search */
+#search-container.landing #load-viz-btn {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: calc(100% - 1em);   /* Paste Concept Set's own width (the wrapper includes its 1em left margin) */
+  box-sizing: border-box;
+  margin-left: 0;
+}
+#pending-chips {
+  position: absolute;
+  top: 46px;
+  left: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+/* summary + chips; 10px from Add to Set when it's there (header) */
+#pending-chips-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#pending-chips-main:not(:last-child) {
+  margin-right: 10px;
+}
+#pending-chips #load-viz-btn {
+  margin-left: 0;
+}
+/* header search over a loaded visualization: the chips sit on a slightly transparent white panel, the full width
+   of the search, rounded like the results below (the results move down with its height, via chipsHeight) */
+#search-container:not(.landing) #pending-chips {
+  box-sizing: border-box;
+  padding: 8px;
+  background-color: rgba(255, 255, 255, 0.85);
+  border-radius: 8px;
+}
+#pending-summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 4px;
+  font-size: 10px;
+  color: var(--text-light);
+}
+#clear-pending {
+  font-size: 10px;
+  color: #7728ED;
+}
+#clear-pending:hover {
+  color: var(--text);
+}
+/* about two rows of chips, then scroll; the bottom fades while there are more below */
+#pending-chips-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 58px;
+  overflow-y: auto;
+  padding: 2px;            /* room for the chip shadows inside the scroll area */
+  margin: -2px;
+}
+#pending-chips-list.fade {
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent);
+  mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent);
+}
+.pending-chip {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 4px 8px;
+  background-color: white;
+  border-radius: 6px;
+  box-shadow: var(--shadow-soft);
+}
+.pending-chip .label-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pending-chip-x {
+  flex: 0 0 auto;
+  margin-left: 4px;
+  font-size: 7px;
+  color: #b2b2c3;
+}
+/* missing-concepts panel (root concepts the API can't find) */
+#missing-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  max-width: min(640px, 90vw);
+}
+#missing-panel h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+#missing-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.set-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: 100%;
+  padding: 4px 8px;
+  background-color: white;
+  border-radius: 6px;
+  box-shadow: var(--shadow-soft);
+}
+.set-chip-main {
+  display: flex;
+  align-items: center;
+  max-width: 100%;
+}
+.set-chip .label-text {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.missing-chip {
+  background-color: #fdecec;
+  box-shadow: 0 0 0 1px #e5484d;
+}
+.missing-chip .set-chip-main {
+  opacity: 0.45;
+}
+#missing-load-btn {
+  font-size: 12px;
+  background-color: #7728ED;
+  color: white;
+}
+#missing-load-btn:hover {
+  background-color: #5b1cc4;
+}
+.pending-chip:hover .pending-chip-x {
+  color: var(--text);
 }
 #input-container {
   position: relative;
@@ -760,9 +1134,27 @@ h4 {
   height: 38px;
   transition: flex-basis 0.5s, width 0.5s;
 }
+/* search data (conceptList) loaded: white with a drop shadow instead of grey */
+#input-container.search-ready {
+  background-color: white;
+  box-shadow: var(--shadow-soft);
+}
+/* while there's a query: purple outline around the whole bar (text box and actions) */
+#input-container.searching {
+  box-shadow: 0 0 0 1px #7728ED, var(--shadow-lift);
+}
+#input-container.search-ready #searchConcept {
+  background-color: white;
+}
 #input-container.searchAsBtn {
   flex: 0 0 42px;
   width: 42px;
+}
+/* collapsed with a set loaded: icon, divider, Clear set */
+#input-container.searchAsBtn.has-set {
+  flex: 0 0 auto;
+  width: auto;
+  padding-left: 38px;
 }
 #searchConcept {
   width: 100%;
@@ -774,7 +1166,7 @@ h4 {
   border: none;
   resize: none;
   max-height: 330px;
-  color: #565867;
+  color: var(--text-light);
   border-radius: 6px;
   line-height: 1.2;    
   vertical-align: top; 
@@ -788,7 +1180,7 @@ h4 {
 #searchBtn {
   position: absolute;
   left: 12px;
-  color: #565867;
+  color: #7728ED;  /* light purple at 0.5 opacity, full when the search is clicked into */
   font-size: 17px;
   margin-top:10px;
   transition: 0.2s opacity;
@@ -800,50 +1192,128 @@ h4 {
 textarea:focus {
   outline: none; 
 }
-#clear-concept-set {
-  position: absolute;
-  left: 38px;
-  top: 6px;
+/* text box shares the bar with the actions on the right */
+#input-container #searchConcept {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
 }
-#clear-set-icon {
-  font-size:8px;
-  margin-left:5px;
-}
-#filter-search {
-  position: absolute;
-  left: auto;
-  right: 6px;
-  top: 6.7px;
-  background-color: #e8e8e8;
-  padding: 6px 8px 6px 8px;
-  border-radius: 4px;
-}
-#upload-btn {
+#search-actions {
   flex: 0 0 auto;
+  height: 38px;
+  align-items: center;
+  padding-right: 4px;
+}
+#clear-search-btn {
+  width: 18px;
+  height: 18px;
+  margin: 0 6px;
+  border-radius: 50%;
+  background-color: #e4e4ea;
+  color: var(--text-light);
+  font-size: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+#clear-search-btn:hover {
+  background-color: #d3d3dd;
+  color: var(--text);
+}
+.search-divider {
+  width: 1px;
+  height: 28px;              /* 5px short of the bar's top and bottom edges */
+  align-self: center;
+  margin: 0 4px;
+  background-color: #e4e4ea;
+}
+.search-action-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text-light);
+  white-space: nowrap;
+}
+.search-action-btn svg {
+  font-size: 11px;
+  color: var(--text-light);
+}
+.search-action-btn:hover,
+.search-action-btn:hover svg,
+.search-action-btn.active,
+.search-action-btn.active svg {
+  color: #7728ED;
+}
+
+.search-action-btn .clear-set-x {
+  font-size: 8px;
+  margin-top: 1px;         
+}
+.search-action-btn.active {
+  font-weight: 500;
+}
+/* purple action button (Paste Concept Set, Confirm): white with purple text, fills purple on hover.
+   Use with .mainBtn .highlight */
+.accentBtn {
   white-space: nowrap;
   background-color: white;
   font-size: 12px;
-  margin-left: 1em;
-  /* height: 30px; */
 }
-#upload-btn:hover {
+.accentBtn:hover {
   color: white;
   background-color: #7728ED;
+}
+#upload-btn {
+  flex: 0 0 auto;
+  margin-left: 1em;
+  /* height: 30px; */
 }
 #suggestions-container {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   justify-content: flex-start;
   max-height: 300px;
-  overflow-y:scroll;
+  overflow: hidden;
   width: calc(100% - 2px);
   margin-left:1px;
   top: 45px;
   background-color: white;
-  border: 1px solid #7728ED;
-  padding-top: 10px;
+  border-radius: 8px;
   z-index: 5500;
+  border: 1px solid #7728ED;
+}
+#suggestions-header,
+#suggestions-footer {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  font-size: 10px;
+  color: var(--text-light);
+}
+#suggestions-header {
+  border-bottom: 1px solid #f0f0f3;
+}
+#suggestions-footer {
+  border-top: 1px solid #f0f0f3;
+}
+#suggestions-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+#show-more-results {
+  font-size: 11px;
+  color: var(--text);
+  text-decoration: underline;
+}
+#show-more-results:hover {
+  color: #7728ED;
 }
 #search-filter-container {
   position: absolute;
@@ -856,18 +1326,88 @@ textarea:focus {
   height: auto;
 }
 .suggestion {
-  width: 100%;
-  border-bottom: 1px solid #e8e8e8;
-  background-color: transparent;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #f2f2f4;
+  background-color: transparent;
+  cursor: pointer;
+}
+.suggestion:last-child {
+  border-bottom: none;
+}
+.suggestion:hover,
+.suggestion.active {
+  background-color: #f7f5fc;
+}
+.suggestion.in-set {
+  cursor: default;
+}
+.suggestion.in-set:hover {
+  background-color: #fafafb;
+}
+.suggestion .name-container {
+  min-width: 0;
 }
 .suggestion p {
   margin: 0;
-  padding-right: 10px;
-  padding-left: 40px;
-  color: #36126d;
+}
+.suggestion-name {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+}
+.suggestion-meta {
+  margin-top: 2px !important;
+  font-size: 10.5px;
+  color: var(--text-light);
+}
+.suggestion-sep {
+  margin: 0 4px;
+}
+.suggestion-label {
+  margin-right: 3px;
+  font-weight: 500;
+  /* color: var(--text); */
+}
+/* result button: Add / Selected / In set */
+.cs-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid #d3d3dd;
+  border-radius: 6px;
+  background-color: white;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.cs-btn i {
+  font-size: 9px;
+}
+.suggestion:hover .cs-btn.add,
+.suggestion.active .cs-btn.add {
+  border-color: #7728ED;
+  color: #7728ED;
+}
+.cs-btn.selected {
+  background-color: #f1eafd;
+  border-color: #ddd4f7;
+  color: #7728ED;
+}
+.suggestion:hover .cs-btn.selected,
+.suggestion.active .cs-btn.selected {
+  border-color: #7728ED;
+}
+.cs-btn.in-set {
+  background-color: #f2f2f4;
+  border-color: transparent;
+  color: var(--text-light);
 }
 #search-root-container {
   position: absolute;
@@ -897,12 +1437,13 @@ textarea:focus {
   width: auto;
   gap: 16px;
   justify-content: flex-start;
+  align-items: center;
   transition: none;
 }
+/* collapsed search: center the toggles in the free space (in the flow, so they can't overlap the search or buttons) */
 #app-controls.controls-centered {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  margin-left: auto;
+  margin-right: auto;
 }
 #search-info {
   position: absolute;
@@ -913,7 +1454,7 @@ textarea:focus {
   justify-content: flex-start;
   font-size: 12px;
   font-weight: 500;
-  color:#36126d;
+  color:var(--text);
 }
 .search-info-line {
   width: 1px;
@@ -933,18 +1474,17 @@ textarea:focus {
 }
 #feedback-btn {
   font-size: 12px;
-  margin-right: 1.5em;
+  margin-right: 10px;
   white-space: nowrap;
   flex-shrink: 0;
 }
 #api-info {
-  font-weight: 700;
-  border-radius: 16px;
-  width: 14px;
-  height: 14px;
-  font-size: 9px;
-  color: white;
-  background-color: #36126d;  
+  width: 16px;
+  height: 16px;
+  color: var(--text-light);
+}
+#api-info:hover {
+  color: var(--text);
 }
 #api-popup {
   width: auto;
@@ -985,7 +1525,7 @@ textarea:focus {
 #sidebar {
   flex-grow: 1;
   width: 40vw;
-  border-right: 1px solid #d3d3dd;
+  border-right: 1px solid var(--line);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1001,17 +1541,89 @@ textarea:focus {
   bottom: 0;
   z-index: 2000;
 }
-#view-toggle {
-  padding: 8px 6px 8px 6px;  
+/* segmented toggles (view, Descendants/Mappings, counts): 36px track, equal-width tabs sized to the longest label.
+   The white slider is positioned and sized from the selected tab (moveSlider in App.js). */
+#view-toggle,
+#relationship-toggle,
+#counts-toggle,
+#order-toggle,
+#split-toggle {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;    /* every tab as wide as the widest */
+  height: auto;
+  padding: 4px;
+  border-radius: 7px;
   font-size: 11px;
 }
+#view-toggle .toggle-itm,
+#relationship-toggle .toggle-itm,
+#counts-toggle .toggle-itm,
+#order-toggle .toggle-itm,
+#split-toggle .toggle-itm {
+  width: auto;
+  padding: 7px 14px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+#slider-view,
+#slider-relationship,
+#slider-counts,
+#slider-order,
+#slider-split {
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: 0;
+  padding: 0;
+  box-sizing: border-box;
+  border-radius: 5px;
+  transform: none;
+  transition: left 0.3s, width 0.3s;
+}
+
 /* #view-toggle div:hover {
   color: #7728ED !important;
 } */
-.expand-compress {
+/* small bordered buttons / badges (expression ?, Clear set count, expand): white, thin #d4d4d8 border, dark grey icon */
+.icon-btn {
+  box-sizing: border-box;
+  width: 30px;
+  height: 30px;
   margin-left: 1em;
-  /* margin-right: 1em; */
-  font-size: 18px;
+  border: 1px solid #d4d4d8;
+  border-radius: 8px;
+  background-color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-btn:hover {
+  border-color: #b2b2c3;
+}
+/* expand: light, darkens on hover; compress (sidebar expanded): dark, lightens on hover */
+#expand-btn #expand {
+  color: #9597a6;
+}
+#expand-btn:hover #expand {
+  color: #3f3f45;
+}
+#expand-btn #compress {
+  color: #3f3f45;
+}
+#expand-btn:hover #compress {
+  color: #9597a6;
+}
+/* compress state: the border is dark too, and lightens on hover */
+#expand-btn.expanded {
+  border-color: #b2b2c3;
+}
+#expand-btn.expanded:hover {
+  border-color: #d4d4d8;
+}
+.expand-compress {
+  font-size: 13px;
+  color: #3f3f45;
   /* opacity: 0.3; */
   /* transition: 0.5s opacity; */
 }
@@ -1037,25 +1649,98 @@ textarea:focus {
   align-items: center;
   justify-content: space-between;
   padding: 10px 1em 10px 1em;
-  border-bottom: 1px solid #d3d3dd;
+  border-bottom: 1px solid var(--line);
 }
+/* set view: total under the concept list, a grey band with the label on the left and the count on the right */
 #set-total {
-  padding-top: 6px;
-  border-radius: 20px;
-  margin: 1em;
-  align-self: flex-end;
-  width: auto;
   order: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 1em;
+  background-color: var(--strip);
+  border-top: 1px solid var(--line);      /* same rule as under the graph's time range */
+  border-bottom: 1px solid var(--line);
+}
+#set-total-label {
+  justify-content: flex-start;
+  gap: 10px;
+}
+#set-total-label p {
+  margin: 0;
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text);
+}
+#set-total-counts {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text);
 }
 #set-items {
   order: 1;
+}
+/* set view: the set takes exactly the room under the toggle row and filters; inside it the header and the
+   total keep their size and only the concept list scrolls, so the total stays in view under a long list */
+#sidebar-content.set-view,
+#sidebar-content.list-view {
+  display: flex;
+  flex-direction: column;
+}
+#sidebar-content.set-view > #view-toggle-row,
+#sidebar-content.set-view > .selectionsContainer,
+#sidebar-content.list-view > #view-toggle-row,
+#sidebar-content.list-view > .selectionsContainer {
+  flex-shrink: 0;
+}
+/* list view: the list takes exactly the room under the toggle row and filters and scrolls inside it
+   (was a fixed 85% of the sidebar: a gap at the bottom on tall windows, the last rows out of reach on short ones) */
+#sidebar-content.list-view > #list-container {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  overflow-y: auto;
+}
+#sidebar-content.set-view > #set-container {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+#set-header,
+#set-total {
+  flex-shrink: 0;
+}
+#set-items {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* set rows: the concept card takes the room the Expression and count columns leave, so every card is the
+   same width (a long name wraps inside it instead of squeezing the columns) */
+.set-concept {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.set-concept .set-card {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.set-expression-container,
+.set-counts {
+  flex-shrink: 0;
+}
+/* the total's top border takes the place of the last row's bottom border (no doubled line under a short list) */
+#set-items .set-item:last-child {
+  border-bottom: none;
 }
 .set-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 0.5px solid #e8e8e8;
-  padding: 5px 1em 5px 1em;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 1em;         /* set view rows: room above and below each concept */
 }
 .set-expression-container {
   width: 150px;
@@ -1079,7 +1764,7 @@ textarea:focus {
   display: flex;
   align-items: center;
   padding: 6px;
-  border-bottom: 1px solid color-mix(in srgb, #b2b2b2, white 70%);
+  border-bottom: 1px solid var(--line);
 }
 .list-section-title p {
   padding-left: 5px;
@@ -1087,19 +1772,112 @@ textarea:focus {
 .list-section-title:hover {
   background-color: #f7f7f9;
 }
+/* split record counts view */
+.split-switch-container {
+  gap: 6px;
+  margin-right: 14px;
+}
+.split-switch-container .rootline-switch {
+  top: 0;
+  margin-bottom: 0;
+}
+/* disabled controls in the record counts row (Split by options not built yet, Magnitude rows, Total Descendant Counts) */
+.split-switch-container.disabled,
+.rootline-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+#split-toggle .toggle-itm.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#split-toggle .toggle-itm.disabled:hover {
+  font-weight: 400 !important;
+  color: var(--text-light) !important;
+}
+/* header strip above each record counts chart: magnitude chip + axis range and concept count */
+.strip-chip.level-0 { fill: var(--darkpurple); }
+.strip-chip.level-1 { fill: var(--mediumpurple); }
+.strip-chip.level-2 { fill: var(--purple); }
+.strip-chip.level-3 { fill: var(--lightpurple); }
+.strip-chip-text {
+  font-size: 9.5px;
+  font-weight: 500;
+  fill: white;
+}
+.strip-chip-text.level-3 { fill: var(--darkpurple); }
+.strip-info {
+  font-size: 9.5px;
+  fill: #7c7e8f;
+}
+.panel-label {
+  font-size: 10px;
+  font-weight: 500;
+  fill: var(--text-light);
+}
+.panel-label-code {
+  font-size: 9.5px;
+  font-weight: 400;
+  fill: #7c7e8f;
+}
+.panel-base {
+  stroke: #e0e0e8;
+  stroke-width: 1px;
+}
+.order-label {
+  margin: 0;
+  font-size: 10px;
+  color: var(--text-light);
+}
+.order-label.on {            /* 'Split view' while switched on */
+  color: var(--text);
+  font-weight: 500;
+}
+/* Order by: a compact version of the shared toggle (smaller text, 26px track) */
+#order-toggle,
+#split-toggle {
+  padding: 3px;
+  font-size: 10px;
+  border-radius: 6px;
+}
+#order-toggle .toggle-itm,
+#split-toggle .toggle-itm {
+  padding: 4px 10px;
+  line-height: 12px;
+}
+#slider-order,
+#slider-split {
+  top: 3px;
+  bottom: 3px;
+  border-radius: 4px;
+}
+/* Collapse / Expand filters: the sidebar section chevron (light when collapsed, rotated + darker when open) */
+.filters-chevron {
+  font-size: 10px;
+  color: #c9c9d5;
+  transition: transform 0.2s;
+}
+.filters-chevron.open,
+#open-btn:hover .filters-chevron,
+#close-btn:hover .filters-chevron {
+  color: var(--text-light);
+}
+.filters-chevron.open {
+  transform: rotate(180deg);
+}
 .list-section-caret {
   color: #c9c9d5;
 }
 .list-section-caret.caret-open,
 .list-section-title:hover .list-section-caret {
-  color: #9597a6;
+  color: var(--text-light);
 }
 .list-item-container {
-  border-bottom: 0.5px solid #e8e8e8;
+  border-bottom: 1px solid var(--line);
   z-index: 500;
 }
 .list-item, .map-list-item {
-  padding: 5px 1em 5px 1em;
+  padding: 7px 1em;          /* list rows and their mapping rows */
   display: flex;
   flex-direction: column;
 }
@@ -1112,14 +1890,14 @@ textarea:focus {
 .concept-card {
   border-radius: 20px;
   min-height: 10px;
-  padding: 4px 6px 4px 6px;
+  padding: 4px 9px;              /* dot 9px from the left border (like the graph labels); info icon the same from the right */
   margin-right: 1em;  
   flex-grow: 1;
   justify-content: space-between;
   text-wrap: stable;
 }
 .set-title-p {
-  width: min-content; 
+  min-width: 0;                  /* take the room available and wrap only when the name doesn't fit */
 }
 .list-item-title, .map-list-item-title, .set-item-title {
   width: 100%;
@@ -1137,6 +1915,25 @@ textarea:focus {
   position: relative;
   overflow: hidden;
 }
+/* set / list cards: text like the graph labels; dot 12px across (10px + its 1px border), a little bigger than the labels' 10px */
+.concept-card .list-circle,
+.concept-card .list-circle-dash {
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+}
+.concept-card .set-name,
+.concept-card .title-name {
+  font-size: 11px;
+  font-weight: 500;
+}
+.concept-card .set-code,
+.concept-card .set-vocab,
+.concept-card .title-code,
+.concept-card .title-vocab {
+  font-size: 9.5px;
+  color: var(--text-light);
+}
 .list-circle-dash::before {
   content: "";
   position: absolute;
@@ -1151,11 +1948,33 @@ textarea:focus {
   width: 13px;
   margin-bottom: 1px;
 }
-.list-search,.map-list-search {
-  font-size: 12px;
+/* list / mapping rows: eye → magnifying glass spacing, 1px tighter than .marginRight's 4px */
+.list-eye,.list-closed-eye,.map-list-eye,.map-list-closed-eye {
+  margin-right: 3px;
+}
+/* sidebar list / mapping rows: 1px under the other magnifying glasses (the two classes beat .iconLg.fa-search) */
+.iconLg.list-search,.iconLg.map-list-search {
+  font-size: 11px;
+}
+/* graph annotation markers: slightly faded at rest, fully solid while the ruler is on their year */
+#graph .annotation-icon svg {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}
+#graph .annotation-icon.active svg {
+  opacity: 1;
+}
+/* outlined info icon (components/infoIcon.jsx): sized here, coloured by the element's text colour */
+.info-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 .info-icon, .map-info-icon, .set-info-icon {
-  font-size: 10px;
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: #a8a9b7;            /* card info icon at rest (hover / open: #565867) */
 }
 .list-counts {
   display: flex;
@@ -1191,7 +2010,7 @@ textarea:focus {
   height: 0px;
   margin: 0px;
   padding-top: 0px;
-  border-top: 1px solid color-mix(in srgb, #36126d, white 90%);
+  border-top: 1px solid color-mix(in srgb, #1d1d23, white 90%);
   opacity: 0;
   /* pointer-events: none; */
   user-select: text !important;
@@ -1225,10 +2044,18 @@ textarea:focus {
   max-height: 0px;
   height: auto;
   margin-bottom: 6px;
-  border-left: 1px dashed #36126d;
+  border-left: 1px dashed #1d1d23;
+}
+/* closed mappings list (hide-after): no margins, so a concept with mappings has no gap below it, and clipped,
+   so its hidden rows don't spill out below the concept and stretch the list's scroll area (the extra scroll
+   past the end of the list). Open lists aren't clipped, so the mapping cards keep their shadows */
+.mappings-container.hide-after {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  overflow: hidden;
 }
 .mappings-container.is-hovered {
-  border-left: 1px dashed #36126d20 !important;
+  border-left: 1px dashed #1d1d2320 !important;
 }
 .mappings-container::after {
   content: '';
@@ -1238,10 +2065,10 @@ textarea:focus {
   right: 0;
   width: 10px;
   height: 1px;
-  border-bottom: 1px dashed #36126d;
+  border-bottom: 1px dashed #1d1d23;
 }
 .mappings-container.is-hovered::after {
-  border-bottom: 1px dashed #36126d20 !important;
+  border-bottom: 1px dashed #1d1d2320 !important;
 }
 .label {
   pointer-events: all;
@@ -1296,7 +2123,7 @@ textarea:focus {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  color: #36126d;
+  color: var(--text);
 }
 #tooltip-header {
   display: flex;
@@ -1311,18 +2138,18 @@ textarea:focus {
   margin-right: 20px;
 }
 #tooltip-title {
-  border-top: 1px solid color-mix(in srgb, #36126d, white 90%);
+  border-top: 1px solid color-mix(in srgb, #1d1d23, white 90%);
   padding-top: 4px;
   padding-bottom: 4px;
   display: block;
 }
 #tooltip-info-container {
   display: flex;
-  border-top: 1px solid color-mix(in srgb, #36126d, white 90%);
+  border-top: 1px solid color-mix(in srgb, #1d1d23, white 90%);
   padding-top: 4px;
 }
 #tooltip-eye-closed,#tooltip-eye-opened {
-  margin-right: 6px;
+  margin-right: 5px;         /* eye → magnifying glass */
 }
 
 
@@ -1335,6 +2162,17 @@ textarea:focus {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  gap: 3px;             /* lines the bars up with the band buttons below */
+  padding: 0 3px;
+}
+.age-rect {
+  width: 42px;
+  border-right: none !important;
+  border-radius: 2px;
+}
+/* visit type bars: same small rounding as the age bars */
+.source-geometry {
+  border-radius: 2px;
 }
 .source-section {
   display: flex;
@@ -1372,41 +2210,151 @@ textarea:focus {
 .rootline-slider::before {
   content: "";
   position: absolute;
-  width: 10px;
-  height: 10px;
-  left: 3.2px;
-  top: 2.45px;
+  width: 11px;               /* 15px track - 11px knob = an even 2px on every side */
+  height: 11px;
+  left: 2px;
+  top: 2px;
   background-color: white;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.1);
   border-radius: 50%;
   transition: 0.2s;
 }
 input:checked + .rootline-slider {
   background-color: white;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.04),
-    0 1px 3px rgba(0, 0, 0, 0.12),
-    0 4px 10px rgba(0, 0, 0, 0.08);
+  box-shadow: var(--shadow-soft);
 }
 input:checked + .rootline-slider::before {
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.25),
-    0 2px 6px rgba(0, 0, 0, 0.15);
-  transform: translateX(12px);
+  /* on a white track the knob needs its own edge: a thin grey ring plus a firmer shadow */
+  box-shadow: 0 0 0 1px #d4d4d8, 0 1px 3px rgba(16, 18, 40, 0.25);
+  transform: translateX(13px);   /* 28px - 11px knob - 2px - 2px */
 }
 #rootline-container {
   justify-content: space-between;
   margin-bottom: 24px;   /* #graph-container aligns to the bottom, so a larger margin lifts this row up and away from the graph */
 }
+/* card views (Split by hierarchy / concept): the annotation icons sit inside the cards, so no room is kept above */
+#rootline-container.compact {
+  margin-bottom: 8px;
+}
 #rootline-icon {
-  width: 20px;
+  width: 18px;
 }
     
-#year-filter {
-  border-bottom: 1px solid #e8e8e8;
-  /* z-index: 3000; */
+/* time range: title (name + editable years + clear) with the slider to its right */
+.year-filter-inner {
   display: flex;
   flex-direction: row;
+  align-items: center;       /* title centred on the whole timeline (track, ticks and labels) */
+  gap: 20px;
+  width: 100%;
+}
+.year-title-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.year-title {                /* same as the other filter titles: grey when off, near-black when a range is set */
+  margin: 0;
+  font-size: 10px;
+  font-weight: 400;
+  color: var(--text-light);
+  white-space: nowrap;
+}
+.year-title.active {
+  font-weight: 500;
+  color: var(--text);
+}
+.year-inputs {
+  display: flex;
+  align-items: stretch;      /* the dividers around the dash run the full height of the box */
+  padding: 0 4px;
+  border-radius: 6px;
+  background-color: white;
+  box-shadow: var(--shadow-soft);
+}
+.year-input {
+  width: 40px;
+  margin: 3px 0;
+  padding: 4px 2px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-light);            /* no filter: shows the full range in grey */
+}
+.year-inputs.active .year-input {
+  color: var(--text);
+}
+.year-input:hover {
+  background-color: #f7f7f9;
+}
+.year-input:focus {
+  outline: none;
+  background-color: #f2f2f4;
+  color: var(--text);
+}
+.year-dash {
+  display: flex;
+  align-items: center;
+  margin: 4px 0;             /* the dividers stop 4px short of the box's edges */
+  padding: 0 6px;
+  border-left: 1px solid #e4e4e7;
+  border-right: 1px solid #e4e4e7;
+  color: var(--text-light);
+  font-size: 11px;
+  line-height: 18px;
+}
+.year-clear {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  margin: 0 2px 0 6px;
+  border-radius: 50%;
+  background-color: #e4e4e7;
+  color: #3f3f46;
+  font-size: 7px;            /* x icon, centred like the filter title chips */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.year-clear:hover {
+  background-color: #d4d4d8;
+  color: var(--text);
+}
+/* filter strip background (the time range row above shares it) */
+#graph-filters {
+  background-color: var(--strip);
+}
+/* the sidebar's view-toggle row and the time range row line up: same height (including the 1px rule under the time range) */
+:root {
+  --top-row-height: 59px;
+  /* lines and surfaces */
+  --line: #E4E4E7;           /* every divider line */
+  --strip: #F4F4F5;          /* the grey filter strip (time range + sex / age / visit type) */
+  /* shadows: a thin light border (drawn as a 1px ring, so nothing changes size) plus a soft lift */
+  --border-soft: #e6e6eb;
+  --shadow-lift: 0 1px 2px rgba(16, 18, 40, 0.06);
+  --shadow-soft: 0 0 0 1px var(--border-soft), var(--shadow-lift);              /* buttons, chips, tabs, cards, labels */
+  --shadow-soft-hover: 0 0 0 1px #d9d9e0, 0 2px 4px rgba(16, 18, 40, 0.08);
+  --shadow-float: 0 0 0 1px var(--border-soft), 0 6px 16px rgba(16, 18, 40, 0.08); /* dropdowns, popups, tooltips */
+}
+#view-toggle-row {
+  box-sizing: border-box;
+  height: calc(var(--top-row-height) - 1px);   /* the line under it is the next section's top border, 1px below */
+  padding: 0 1em;
+  justify-content: space-between;
+  align-items: center;
+}
+#year-filter {
+  box-sizing: border-box;
+  height: var(--top-row-height);
+  background-color: var(--strip);   /* top of the filter strip */
+  border-bottom: 1px solid var(--line);   /* faint line between the time range and the filters below */
+  /* z-index: 3000; */
+  display: flex;
+  flex-direction: column;
   align-items: flex-start;
   justify-content: space-between; 
   padding-top: 7px;
@@ -1465,7 +2413,7 @@ input:checked + .rootline-slider::before {
   justify-content: flex-start;
   flex-wrap: wrap;
   border-bottom: 1.5px solid #f2f2f4;
-  transition: max-height 0.2s ease;
+  transition: max-height 0.2s ease, padding 0.2s ease;
 }
 #graph-container {
   padding: 0.75em 20px 0.75em 20px;
@@ -1531,8 +2479,26 @@ input:checked + .rootline-slider::before {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  padding: 3px 5px 3px 5px;
+  padding: 5px 12px 5px 9px;
   margin-bottom: 4px;
+}
+/* concept labels above the graph: roomier pills with a thin border */
+#graph-labels .labels {
+  margin: 0 8px 8px 0;
+}
+#graph-labels .label-circle {
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+}
+#graph-labels .label-text {
+  font-size: 11px;
+  margin-right: 8px;
+}
+#graph-labels .label-code,
+#graph-labels .label-vocab {
+  font-size: 9.5px;
+  color: var(--text-light);
 }
 .label-text {
   font-size: 9px;
@@ -1610,7 +2576,7 @@ input:checked + .rootline-slider::before {
   z-index: 500;
 }
 .box-shadow {
-  box-shadow: 0px 0px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-soft);
 }
 
 .concept-counts {
@@ -1784,7 +2750,7 @@ input:checked + .rootline-slider::before {
   background-color: white;
   visibility: hidden;
   white-space: nowrap;
-  box-shadow: 0px 0px 6px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-soft);
   top: 40px;
   padding: 10px 18px 10px 18px;
   z-index: 800;
@@ -1925,7 +2891,7 @@ input:checked + .rootline-slider::before {
   min-height: 200px;
   width: 25%;
   height: 50%;
-  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-float);
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -1975,7 +2941,7 @@ input:checked + .rootline-slider::before {
 #status {
   margin-top: 10px;
   font-size: 14px;
-  color: #333;
+  color: var(--text);
 }
 
 #upset-right-panel {
@@ -2008,7 +2974,7 @@ input:checked + .rootline-slider::before {
   border: none;
   border-radius: 20px;
   background: white;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.02), 0 2px 10px rgba(0, 0, 0, 0.1); */
+  box-shadow: var(--shadow-soft); */
   z-index: 2000;
 }
 .minimap-collapse {
@@ -2020,8 +2986,8 @@ input:checked + .rootline-slider::before {
   border: none;
   border-radius: 50%;
   background: white;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 1px 4px rgba(0, 0, 0, 0.12);
-  color: #9597a6;
+  box-shadow: var(--shadow-soft);
+  color: var(--text-light);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2040,8 +3006,8 @@ input:checked + .rootline-slider::before {
   border: 1px solid #e8e8e8;
   border-right: none;
   border-radius: 6px 0 0 6px;
-  box-shadow: 0 0 8px rgba(0, 0, 0, 0.1);
-  color: #9597a6;
+  box-shadow: var(--shadow-soft);
+  color: var(--text-light);
   cursor: pointer;
   transition: width 0.15s;
 }
@@ -2109,7 +3075,7 @@ input:checked + .rootline-slider::before {
   transition: color .2s ease;
 }
 #tree-legend:hover .tl-caret .iconLg {
-  color: #9597a6;
+  color: var(--text-light);
 }
 
 
@@ -2123,7 +3089,7 @@ input:checked + .rootline-slider::before {
   }
 }
 @media (max-width: 1300px) {
-  #feedback-btn { font-size: 11px; margin-right: 1em; }
+  #feedback-btn { font-size: 11px; margin-right: 10px; }
 }
 
 
@@ -2153,4 +3119,174 @@ input:checked + .rootline-slider::before {
 @media (prefers-reduced-motion: reduce) {
   #agent-cursor, #agent-caption { transition-duration: 0ms !important; }
   #agent-cursor.agent-click { animation: none; }
+}
+
+/* SMALL MULTIPLES (record counts: Split by hierarchy / concept) */
+#graph-multiples {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.mult-row {
+  display: grid;
+  align-items: start;
+}
+.mult-rail {
+  position: relative;
+  align-self: stretch;
+}
+.mult-rail-axis {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+.mult-chip {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 12px;
+  white-space: nowrap;
+  color: white;
+}
+.mult-chip.level-0 { background-color: var(--darkpurple); }
+.mult-chip.level-1 { background-color: var(--mediumpurple); }
+.mult-chip.level-2 { background-color: var(--purple); }
+.mult-chip.level-3 { background-color: var(--lightpurple); color: var(--darkpurple); }
+.graph-card {
+  box-sizing: border-box;
+  background-color: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.graph-card-header {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+}
+.graph-card-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.graph-card-name {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--mediumpurple);
+}
+.graph-card-code {
+  margin-left: 5px;
+  font-size: 9.5px;
+  color: #7c7e8f;
+}
+.graph-card-count {
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: #7c7e8f;
+}
+.graph-card-svg {
+  display: block;
+  overflow: visible;
+}
+.card-zoom {
+  opacity: 0.2;
+}
+
+/* concept view: hierarchy columns x bands; scrolls both ways with the rail (left) and column headers (top) sticky */
+#graph-multiples.concept-grid {
+  overflow: auto;
+}
+.cg-inner {
+  position: relative;
+}
+.cg-header-row {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  background-color: white;
+}
+.cg-corner {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  flex-shrink: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  background-color: white;
+}
+.cg-corner p {
+  margin: 0 0 6px 8px;
+  font-size: 9.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-light);
+}
+.cg-col-header {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 2px 6px 2px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.cg-band {
+  display: flex;
+  border-radius: 8px;
+  background-color: #f7f7f9;
+}
+.cg-rail {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex-shrink: 0;
+  background-color: white;
+}
+.cg-cell {
+  display: grid;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  align-content: start;
+  position: relative;
+}
+/* divider between hierarchy columns, centred in the column gap */
+.cg-cell.divided::before,
+.cg-col-header.divided::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * 16px - 0.5px);   /* half of CONCEPT_COL_GAP */
+  border-left: 1px solid var(--line);
+}
+.cg-col-header.divided {
+  position: relative;
+}
+.cg-card .graph-card-name {
+  font-size: 9.5px;
+}
+.cg-card .graph-card-code {
+  font-size: 8.5px;
+}
+.cg-card .graph-card-header {
+  padding: 0 8px;
+}
+.cg-card {
+  border-radius: 6px;
+}
+.cg-card.root {
+  border-color: #7728ED;           /* the purple of the root concept outlines in the concept set */
+  box-shadow: 0 0 0 0.5px #7728ED;
 }

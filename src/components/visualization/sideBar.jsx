@@ -1,4 +1,5 @@
-    import React, { useEffect, useState, useRef, useMemo } from 'react';
+    import React, { useEffect, useLayoutEffect, useState, useRef, useMemo } from 'react';
+    import { createInfoIconNode } from '../infoIcon'
     import { useNavigate } from 'react-router-dom';
     import '@fortawesome/fontawesome-free/css/all.min.css';
     import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -23,6 +24,7 @@
     import chroma from 'chroma-js';
     import { hover } from '@testing-library/user-event/dist/hover.js';
     import TreeLegend from './treeLegend';
+    import { setHoverTitle } from '../../hoverTitle'
 
     function SideBar (props) {
         const navigate = useNavigate()
@@ -60,7 +62,6 @@
         const setInitialPrune = props.setInitialPrune
         const hovered = props.hovered
         const setHovered = props.setHovered
-        const removedClasses = props.removedClasses
         const setRemovedClasses = props.setRemovedClasses
         const graphSectionWidth = props.graphSectionWidth
         const setGraphSectionWidth = props.setGraphSectionWidth
@@ -84,10 +85,19 @@
         const spaceSubspaces = props.spaceSubspaces
         const nWidth = props.nWidth
         const moveSlider = props.moveSlider
+        // view toggle: put the slider under the current tab (on mount, and whenever the view changes, however it changes)
+        useLayoutEffect(() => {
+            const place = () => moveSlider(['set', 'list', 'tree'].indexOf(view), 100, 'view')
+            place()
+            const el = document.getElementById('view-toggle')
+            if (!el) return
+            const observer = new ResizeObserver(place)   // re-place if the tabs change size (e.g. fonts loading)
+            observer.observe(el)
+            return () => observer.disconnect()
+        }, [view])
         const updateWidth = props.updateWidth
         const showConfirmation = props.showConfirmation
         const showConfirmationPopup = props.showConfirmationPopup
-        const showActionLabel = props.showActionLabel
         const formatThousands = props.formatThousands
         const setShowConfirmation = props.setShowConfirmation
         const countType = props.countType
@@ -215,8 +225,8 @@
         // TREE AND LIST FUNCTIONS  
         function getContrastColor(nodeColor) {
             const whiteContrast = chroma.contrast(nodeColor, '#ffffff')
-            const blackContrast = chroma.contrast(nodeColor, '#36126d')
-            return whiteContrast >= blackContrast ? '#ffffff' : '#36126d'
+            const blackContrast = chroma.contrast(nodeColor, '#1d1d23')
+            return whiteContrast >= blackContrast ? '#ffffff' : '#1d1d23'
         }     
         
         function hoverMappings(d,mode) {
@@ -344,8 +354,13 @@
             setZoomedState(minimapLockedRef.current || tooClose)
         }
 
-        const GUIDE_LEVELS = new Set(['1-1'])   
+        // "guide" labels stay readable when zoomed far out: the root's children for one tree, the roots
+        // themselves when several trees are drawn side by side. A ref, so the zoom handler (which can be
+        // from an earlier render) always sees the current number of trees
+        const multiTreeRef = useRef(false)
+        multiTreeRef.current = (subspaces?.length ?? 0) > 1
         function applyLabelScale(k) {
+            const GUIDE_LEVELS = new Set(multiTreeRef.current ? ['0'] : ['1-1'])
             const LABEL_FULL = 0.5
             const LABEL_MAX_K = 4
             const LABEL_HIDE = 0.14
@@ -736,18 +751,12 @@
                     .style('margin-right','0px')
                     .on('mouseover',(e,d) => {
                         d3.select('#set-trash-'+d.name).transition(1000).style('max-width','15px').style('opacity',1).style('margin-right','4px')
-                        const el = e.currentTarget
-                        el.__hoverTimeout__ = setTimeout(() => {
-                            showActionLabel('Remove concept','enter',e)
-                        }, 1200)
+                        setHoverTitle(e.currentTarget, 'Remove concept')
                     })
                     .on("mouseout", (e,d) => {
-                        clearTimeout(e.currentTarget.__hoverTimeout__)
-                        showActionLabel('','leave',e)
                         d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')
                     })
                     .on('click',(e,d) => {
-                        showActionLabel('','leave',e)
                         const arrayToString = rootConcepts.filter(root => root !== d.name).join(",")
                         navigate(`/${arrayToString}`)
                     })
@@ -756,9 +765,9 @@
                     .attr('id', d => 'set-card-'+d.name)
                     .style('display','flex')
                     .style('flex-direction','column')
-                    .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                    .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
                     .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'white' : '#f2f2f4')
-                    .style('border', '2px solid #7728ED')
+                    .style('border', '1px solid #7728ED')
                     .style('margin-right','20px')
                 const title = conceptCard.append('div')
                     .classed('set-item-title btn',true)
@@ -812,19 +821,19 @@
                 titleP.append('span')
                     .classed('set-vocab marginRight',true)
                     .html(d => d.concept.vocabulary_id)   
-                title.append('i')
-                    .classed('set-info-icon fa-solid fa-circle-info icon',true)  
+                title.append(() => createInfoIconNode())
+                    .classed('set-info-icon info-svg icon',true)  
                     .attr('id', d => 'set-info-icon-'+d.name)  
                     // .style('opacity', 0.2)
-                    .on('mouseover',(e,d) => {e.stopPropagation();d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px');d3.select('#set-info-icon-'+d.name).transition().style('color','#9597a6')})
-                    .on('mouseout', (e,d) => {if(!d3.select('#set-info-container-'+d.name).classed('info-open')) d3.select('#set-info-icon-'+d.name).transition().style('color','#c9c9d5')})
+                    .on('mouseover',(e,d) => {e.stopPropagation();d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px');d3.select('#set-info-icon-'+d.name).transition().style('color','#565867')})
+                    .on('mouseout', (e,d) => {if(!d3.select('#set-info-container-'+d.name).classed('info-open')) d3.select('#set-info-icon-'+d.name).transition().style('color','#a8a9b7')})
                     .on('click', (e,d) => {
                         if (d3.select('#set-info-container-'+d.name).classed('info-open')) {
-                            d3.select('#set-info-icon-'+d.name).transition().style('color','#c9c9d5')
+                            d3.select('#set-info-icon-'+d.name).transition().style('color','#a8a9b7')
                             d3.select('#set-info-container-'+d.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                             d3.select('#set-card-'+d.name).transition().style('border-radius','20px')
                         } else {
-                            d3.select('#set-info-icon-'+d.name).transition().style('color','#9597a6')
+                            d3.select('#set-info-icon-'+d.name).transition().style('color','#565867')
                             d3.select('#set-info-container-'+d.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                             d3.select('#set-card-'+d.name).transition().style('border-radius','12px')
                         }
@@ -832,7 +841,7 @@
                 const infoContainer = conceptCard.append('div')
                     .classed('set-info-container',true)
                     .attr('id', d => 'set-info-container-'+d.name)
-                    .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                    .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                     .on('mouseover',(e,d) => {e.stopPropagation();d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')})
                 const infoCol1 = infoContainer.append('div')
                     .classed('info-col',true)
@@ -879,7 +888,7 @@
                     .style('margin-right','10px')
                 const excludeBox = exclude.append('div')
                     .classed('exclude-box checkMarkBox marginRight',true)
-                    .style('border', d => d.exclude ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                    .style('border', d => d.exclude ? '1px solid #9597a6' : '1px solid rgb(196, 196, 204)')
                     .on('click', (e,d) => setExcludeInclude('exclude',d.name))
                 excludeBox.append('i')
                     .classed('exclude-check fa-solid fa-check',true)
@@ -895,7 +904,7 @@
                     .style('margin-right','10px')
                 const descendantsBox = descendants.append('div')
                     .classed('descendants-box checkMarkBox marginRight',true)
-                    .style('border', d => d.descendants ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                    .style('border', d => d.descendants ? '1px solid #9597a6' : '1px solid rgb(196, 196, 204)')
                     .on('click', (e,d) => setExcludeInclude('descendants',d.name))
                 descendantsBox.append('i')
                     .classed('descendants-check fa-solid fa-check',true)
@@ -919,23 +928,17 @@
                 update.select('.set-trash')
                     .on('mouseover',(e,d) => {
                         d3.select('#set-trash-'+d.name).transition(1000).style('max-width','15px').style('opacity',1).style('margin-right','4px')
-                        const el = e.currentTarget
-                        el.__hoverTimeout__ = setTimeout(() => {
-                            showActionLabel('Remove concept','enter',e)
-                        }, 1200)
+                        setHoverTitle(e.currentTarget, 'Remove concept')
                     })
                     .on("mouseout", (e,d) => {
-                        clearTimeout(e.currentTarget.__hoverTimeout__)
-                        showActionLabel('','leave',e)
                         d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')
                     })
                     .on('click',(e,d) => {
-                        showActionLabel('','leave',e)
                         const arrayToString = rootConcepts.filter(root => root !== d.name).join(",")
                         navigate(`/${arrayToString}`)
                     })
                 update.select('.set-card')
-                    .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                    .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
                     .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'white' : '#f2f2f4')
                 update.select('.set-circle')
                     .classed('list-circle-dash', d => d.concept.record_counts === 0 && !d.leaf ? true : false)
@@ -968,31 +971,31 @@
                 update.select('.set-title-p')
                     .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                 update.select('.set-info-icon')
-                    .on('mouseover',(e,d) => {e.stopPropagation();d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px');d3.select('#set-info-icon-'+d.name).transition().style('color','#9597a6')})
-                    .on('mouseout', (e,d) => {if(!d3.select('#set-info-container-'+d.name).classed('info-open')) d3.select('#set-info-icon-'+d.name).transition().style('color','#c9c9d5')})
+                    .on('mouseover',(e,d) => {e.stopPropagation();d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px');d3.select('#set-info-icon-'+d.name).transition().style('color','#565867')})
+                    .on('mouseout', (e,d) => {if(!d3.select('#set-info-container-'+d.name).classed('info-open')) d3.select('#set-info-icon-'+d.name).transition().style('color','#a8a9b7')})
                     .on('click', (e,d) => {
                         if (d3.select('#set-info-container-'+d.name).classed('info-open')) {
-                            d3.select('#set-info-icon-'+d.name).transition().style('color','#c9c9d5')
+                            d3.select('#set-info-icon-'+d.name).transition().style('color','#a8a9b7')
                             d3.select('#set-info-container-'+d.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                             d3.select('#set-card-'+d.name).transition().style('border-radius','20px')
                         } else {
-                            d3.select('#set-info-icon-'+d.name).transition().style('color','#9597a6')
+                            d3.select('#set-info-icon-'+d.name).transition().style('color','#565867')
                             d3.select('#set-info-container-'+d.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                             d3.select('#set-card-'+d.name).transition().style('border-radius','12px')
                         }
                     })
                 update.select('.set-info-container')
                     .on('mouseover',(e,d) => {e.stopPropagation();d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')})
-                    .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                    .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                 update.select('.exclude-box')
-                    .style('border', d => d.exclude ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                    .style('border', d => d.exclude ? '1px solid #9597a6' : '1px solid rgb(196, 196, 204)')
                     .on('click', (e,d) => setExcludeInclude('exclude',d.name))
                 update.select('.exclude-check')
                     .style('display', d => d.exclude ? 'block' : 'none') 
                 update.select('.exclude-p')
                     .classed('selectedText', d => d.exclude ? true : false)
                 update.select('.descendants-box')
-                    .style('border', d => d.descendants ? '1px solid #9597a6' : '1px solid #e8e8e8')
+                    .style('border', d => d.descendants ? '1px solid #9597a6' : '1px solid rgb(196, 196, 204)')
                     .on('click', (e,d) => setExcludeInclude('descendants',d.name))
                 update.select('.descendants-check')
                     .style('display', d => d.descendants ? 'block' : 'none') 
@@ -1165,7 +1168,7 @@
                     clearTimeout(this.__hoverTimeout__)
                     this.__hoverTimeout__ = setTimeout(() => {
                         if (inclusions.includes(d.name)) setHovered([d.name])
-                        if (d.levels !== '-1') tooltipHover(d, 'enter', e)
+                        tooltipHover(d, 'enter', e)
                     }, 1000)
                 })
                 .on('mouseleave', function (e, d) {
@@ -1472,7 +1475,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -1486,22 +1489,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -1519,7 +1514,7 @@
                             mapNode.append('text')
                                 .classed('map-count-label num', true)
                                 .attr('text-anchor', 'middle')
-                                .attr('fill', '#36126d')
+                                .attr('fill', '#1d1d23')
                                 .style('font-size', '9px')
                                 .style('opacity', 0.6)
                                 .style('pointer-events', 'none')
@@ -1538,7 +1533,7 @@
                                 .classed('map-total-counts num', true)
                                 .attr('id', d => 'total-counts-' + d.name)
                                 .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .style('font-size', '9px')
                                 .attr('x', d => getMap(d).x)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) - 1)
@@ -1546,7 +1541,7 @@
                                 .classed('map-total-counts-label', true)
                                 .style('font-size', '9px')
                                 .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .attr('x', d => getMap(d).x - 6)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + 9)
                             const mapDrc = mapGroup.append('g')
@@ -1555,7 +1550,7 @@
                             const mapDrcText = mapDrc.append('text')
                                 .classed('map-drc-text',true)
                                 .attr('id', d => 'drc-text-'+d.name)
-                                .attr('fill', '#36126d')
+                                .attr('fill', '#1d1d23')
                                 .attr('opacity', 0.6)
                                 .attr('x', d => getMap(d).x)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 18 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 18)
@@ -1571,7 +1566,7 @@
                                 .attr('height',16)
                                 .attr("rx", 8)
                                 .attr("ry", 8)
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -1583,7 +1578,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -1598,7 +1593,7 @@
                                 .classed('map-label-name',true)
                                 .attr('text-anchor', 'middle')
                                 .attr('font-weight', 500)
-                                .attr('fill', '#36126d')
+                                .attr('fill', '#1d1d23')
                                 .text(d => {
                                     let concept_info = d.data.concept
                                     let text = concept_info.concept_name || concept_info.concept_id.toString()
@@ -1632,8 +1627,8 @@
                                 .attr('x', d => getMap(d).x - (d3.select("#label-text-" + d.name).node().getBBox().width + 16)/2)
                                 .attr('y', d => getMap(d).y - 35)
                                 .attr('fill', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
-                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                                .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                                .attr('stroke-width', 1)
                                 .attr('stroke', d => rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                                 .lower()
                             geometry.append('rect')
@@ -1704,7 +1699,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -1717,22 +1712,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -1755,12 +1742,12 @@
                                 .style('display', d => mapRoot.includes(d.source.name) ? 'block' : 'none')
                             update.select('.map-total-counts')
                                 .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .attr('x', d => getMap(d).x)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) - 1)
                             update.select('.map-total-counts-label')
                                 .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .attr('x', d => getMap(d).x - 6)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + 9)
                             update.select('.map-drc-group')
@@ -1774,7 +1761,7 @@
                             update.select('.map-drc-label-tree')
                                 .text(() => countType === 'record' || countType === 'measurement' ? ' DRC' : ' DPC')
                             update.select('.map-drc-rect')
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -1784,7 +1771,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -1812,8 +1799,8 @@
                                 .attr('x', d => getMap(d).x - (d3.select("#label-text-" + d.name).node().getBBox().width + 16)/2)
                                 .attr('y', d => getMap(d).y - 35)
                                 .attr('fill', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
-                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                                .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                                .attr('stroke-width', 1)
                                 .attr('stroke', d => rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                         },exit => exit.remove())
                         //Subsumes node
@@ -1841,7 +1828,7 @@
                                     // const neighborhoodLinks = links.filter(l => neighborhood.includes(l.source.name) && neighborhood.includes(l.target.name))
                                     // setZoomedNodes(neighborhoodNodes)
                                     // setZoomedLinks(neighborhoodLinks)
-                                    if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                    tooltipHover(d, "enter", e)  
                                 }, 1000)    
                             })
                             .on('mouseout', function (e,d) {
@@ -1878,7 +1865,7 @@
                                     } 
                                     else if (d.data.concept.standard_concept && inclusions.includes(d.name)) {
                                         return d.color
-                                    } else {return '#f3f3f5'}    
+                                    } else {return '#f4f4f5'}    
                                 }
                             })
                             .attr('cx', d => d.x)
@@ -1891,7 +1878,7 @@
                             .classed('total-counts num', true)
                             .attr('id', d => 'total-counts-' + d.name)
                             .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#36126d')
+                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#1d1d23')
                             .style('font-size', '9px')
                             .attr('x', d => d.x)
                             .attr('y', d => cy + (genHeight[d.distance]) - 1)
@@ -1899,7 +1886,7 @@
                             .classed('total-counts-label', true)
                             .style('font-size', '9px')
                             .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#36126d')
+                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#1d1d23')
                             .attr('x', d => d.x - 6)
                             .attr('y', d => cy + (genHeight[d.distance]) + 9)
                         const setExpression = geometry.append('g')
@@ -1936,7 +1923,7 @@
                             .attr('rx',2)
                             .attr('ry',2)
                             .attr('fill', 'none')
-                            .attr('stroke', d => descendantsFilter.includes(d.name) ? '#e8e8e8' : '#989898')
+                            .attr('stroke', d => descendantsFilter.includes(d.name) ? 'rgb(196, 196, 204)' : '#989898')
                             .attr('x', d => d.data.concept.standard_concept ? -2 : -11)
                             .attr('y', d => cy + (genHeight[d.distance]) + 2)
                         descendantsBtn.append('text')
@@ -1944,14 +1931,14 @@
                             .text('\uf00c')
                             .style('opacity',0.6)
                             .attr('font-size', 10)
-                            .attr('fill', d => descendantsFilter.includes(d.name) ? 'none' : '#36126d')
+                            .attr('fill', d => descendantsFilter.includes(d.name) ? 'none' : '#1d1d23')
                             .attr('x', 0.5)
                             .attr('y', d => cy + (genHeight[d.distance]) + 12)
                         descendantsBtn.append('text')
                             .classed("tree-descendants-text",true)
                             .text('Descendants')
                             .style('opacity', 0.8)
-                            .attr('fill', d => descendantsFilter.includes(d.name) ? '#4c4c4c' : '#36126d')
+                            .attr('fill', d => descendantsFilter.includes(d.name) ? '#4c4c4c' : '#1d1d23')
                             .attr('font-weight', d => descendantsFilter.includes(d.name) ? 400 : 500)
                             .attr('x', d => d.data.concept.standard_concept ? 16 : -16)
                             .attr('y', d => cy + (genHeight[d.distance]) + 12.7)
@@ -1969,7 +1956,7 @@
                             .attr('rx',2)
                             .attr('ry',2)
                             .attr('fill', 'none')
-                            .attr('stroke', d => !excludeList.includes(d.name) ? '#e8e8e8' : '#989898')
+                            .attr('stroke', d => !excludeList.includes(d.name) ? 'rgb(196, 196, 204)' : '#989898')
                             .attr('x', d => d.data.concept.standard_concept ? -2 : -11)
                             .attr('y', d => cy + (genHeight[d.distance]) - 16)
                         excludeBtn.append('text')
@@ -1977,14 +1964,14 @@
                             .text('\uf00c')
                             .style('opacity',0.6)
                             .attr('font-size', 10)
-                            .attr('fill', d => excludeList.includes(d.name) ? '#36126d' : 'none')
+                            .attr('fill', d => excludeList.includes(d.name) ? '#1d1d23' : 'none')
                             .attr('x', 0.5)
                             .attr('y', d => cy + (genHeight[d.distance]) - 6)
                         excludeBtn.append('text')
                             .classed("tree-exclude-text",true)
                             .text('Exclude')
                             .style('opacity', 0.8)
-                            .attr('fill', d => !excludeList.includes(d.name) ? '#4c4c4c' : '#36126d')
+                            .attr('fill', d => !excludeList.includes(d.name) ? '#4c4c4c' : '#1d1d23')
                             .attr('font-weight', d => !excludeList.includes(d.name) ? 400 : 500)
                             .attr('x', d => d.data.concept.standard_concept ? 16 : -16)
                             .attr('y', d => cy + (genHeight[d.distance]) - 5)    
@@ -2007,22 +1994,15 @@
                                 overrideNodeHover(e)
                                 hoverMappings(d,'enter')
                                 setVisible(false)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    !mapRoot.includes(d.name) ? showActionLabel('Open mappings','enter',e) : showActionLabel('Close mappings','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, !mapRoot.includes(d.name) ? 'Open mappings' : 'Close mappings')
                             })
                             .on('mouseout',(e,d) => {
                                 e.stopPropagation()
                                 hoverMappings(d,'leave')
                                 setVisible(false)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
                                 e.stopPropagation()
-                                clearTimeout(e.currentTarget.__hoverTimeout__)   // don't leave 'Open/Close mappings' behind after the redraw
-                                showActionLabel('','leave')
                                 if (mapRoot.includes(d.name)) {
                                     pendingMapZoomRef.current = null
                                     const el = document.getElementById('tree-circle-' + d.name)
@@ -2064,7 +2044,7 @@
                         const drcText = drc.append('text')
                             .classed('drc-text',true)
                             .attr('id', d => 'drc-text-'+d.name)
-                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? 'white' : '#36126d')
+                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? 'white' : '#1d1d23')
                             .attr('opacity', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? 1 : 0.6)
                             .attr('x', d => d.x)
                             .attr('y', d => countType === 'record' || countType === 'measurement' ? cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.record_counts)) + 18 : cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.person_counts)) + 18)
@@ -2080,7 +2060,7 @@
                             .attr('height',16)
                             .attr("rx", 8)
                             .attr("ry", 8)
-                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f3f3f5')
+                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f4f4f5')
                             .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                             .attr('x', d => d.x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                             .attr('y', d => countType === 'record' || countType === 'measurement' ? cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -2091,26 +2071,23 @@
                             //     if (!rootConcepts.includes(d.name)) {
                             //         const el = e.currentTarget
                             //         el.__hoverTimeout__ = setTimeout(() => {
-                            //             showActionLabel('Select concept','enter',e)
+                            //             setHoverTitle(el, 'Select concept')
                             //         }, 1200)    
                             //     }
                             // })
                             .on('mouseover', (e, d) => {
                                 const el = e.currentTarget
-                                if (d.collapsed) {
-                                    el.__hoverTimeout__ = setTimeout(() => showActionLabel('Choose top-level concepts','enter',e), 1200)
-                                    return
-                                }
+                                setHoverTitle(el, d.collapsed ? 'Choose top-level concepts' : null)
+                                if (d.collapsed) return
                                 // same as hovering the node: highlight it and show its tooltip
                                 clearTimeout(el.__hoverTimeout__)
                                 el.__hoverTimeout__ = setTimeout(() => {
                                     setHovered([d.name])
-                                    if (d.levels !== '-1') tooltipHover(d, 'enter', e)
+                                    tooltipHover(d, 'enter', e)
                                 }, 1000)
                             })
                             .on('mouseout', (e,d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 if (!d.collapsed) {
                                     setHovered([])
                                     tooltipHover(d, 'leave', e)
@@ -2118,7 +2095,6 @@
                             })
                             .on('click', (e, d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (d.collapsed) { openTopList(e); return }
                                 if (!rootConcepts.includes(d.name)) {
                                     setVisible(false)
@@ -2127,7 +2103,6 @@
                             })
                             // .on('click', (e,d) => {
                             //     clearTimeout(e.currentTarget.__hoverTimeout__)
-                            //     showActionLabel('','leave')
                             //     if (!rootConcepts.includes(d.name)) {
                             //         setVisible(false)
                             //         showConfirmationPopup(d, 'enter', e)
@@ -2141,7 +2116,7 @@
                             .classed('label-name',true)
                             .attr('text-anchor', 'middle')
                             .attr('font-weight', 500)
-                            .attr('fill', '#36126d')
+                            .attr('fill', '#1d1d23')
                             .text(d => {
                                 let genLength = 0
                                 let maxWidth = 0
@@ -2183,14 +2158,14 @@
                             .attr('x', d => d.collapsed ? getLabel(d).x - 12 : getLabel(d).x - (d3.select("#label-text-" + d.name).node().getBBox().width + 16)/2)
                             .attr('y', d => getLabel(d).y - 35)
                             .attr('fill', d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? 'white' : '#f2f2f4')
-                            .style("filter", d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                            .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                            .style("filter", d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                            .attr('stroke-width', 1)
                             .attr('stroke', d => d.collapsed ? 'white' : rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                             .lower()
                         label.append('text')
                             .classed('top-count-label num', true)
                             .attr('text-anchor', 'middle')
-                            .attr('fill', '#36126d')
+                            .attr('fill', '#1d1d23')
                             .style('font-size', '9px')
                             .style('opacity', 0.6)
                             .style('pointer-events', 'none')
@@ -2384,7 +2359,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -2398,22 +2373,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -2431,7 +2398,7 @@
                             mapNode.append('text')
                                 .classed('map-count-label num', true)
                                 .attr('text-anchor', 'middle')
-                                .attr('fill', '#36126d')
+                                .attr('fill', '#1d1d23')
                                 .style('font-size', '9px')
                                 .style('opacity', 0.6)
                                 .style('pointer-events', 'none')
@@ -2450,7 +2417,7 @@
                                 .classed('map-total-counts num', true)
                                 .attr('id', d => 'total-counts-' + d.name)
                                 .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .style('font-size', '9px')
                                 .attr('x', d => getMap(d).x)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) - 1)
@@ -2458,7 +2425,7 @@
                                 .classed('map-total-counts-label', true)
                                 .style('font-size', '9px')
                                 .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .attr('x', d => getMap(d).x - 6)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + 9)
                             const mapDrc = mapGroup.append('g')
@@ -2467,7 +2434,7 @@
                             const mapDrcText = mapDrc.append('text')
                                 .classed('map-drc-text',true)
                                 .attr('id', d => 'drc-text-'+d.name)
-                                .attr('fill', '#36126d')
+                                .attr('fill', '#1d1d23')
                                 .attr('opacity', 0.6)
                                 .attr('x', d => getMap(d).x)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 18 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 18)
@@ -2483,7 +2450,7 @@
                                 .attr('height',16)
                                 .attr("rx", 8)
                                 .attr("ry", 8)
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -2495,7 +2462,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -2510,7 +2477,7 @@
                                 .classed('map-label-name',true)
                                 .attr('text-anchor', 'middle')
                                 .attr('font-weight', 500)
-                                .attr('fill', '#36126d')
+                                .attr('fill', '#1d1d23')
                                 .text(d => {
                                     let concept_info = d.data.concept
                                     let text = concept_info.concept_name || concept_info.concept_id.toString()
@@ -2544,8 +2511,8 @@
                                 .attr('x', d => getMap(d).x - (d3.select("#label-text-" + d.name).node().getBBox().width + 16)/2)
                                 .attr('y', d => getMap(d).y - 35)
                                 .attr('fill', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
-                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                                .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                                .attr('stroke-width', 1)
                                 .attr('stroke', d => rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                                 .lower()
                             geometry.append('rect')
@@ -2616,7 +2583,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -2629,22 +2596,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -2667,12 +2626,12 @@
                                 .style('display', d => mapRoot.includes(d.source.name) ? 'block' : 'none')
                             update.select('.map-total-counts')
                                 .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .attr('x', d => getMap(d).x)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) - 1)
                             update.select('.map-total-counts-label')
                                 .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#36126d' : getContrastColor(d.color) : '#36126d')
+                                .attr('fill', d => inclusions.includes(d.name) ? d.source.leaf && relationship === 'mappings' && countType !== 'person' ? '#1d1d23' : getContrastColor(d.color) : '#1d1d23')
                                 .attr('x', d => getMap(d).x - 6)
                                 .attr('y', d => getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + 9)
                             update.select('.map-drc-group')
@@ -2686,7 +2645,7 @@
                             update.select('.map-drc-label-tree')
                                 .text(() => countType === 'record' || countType === 'measurement' ? ' DRC' : ' DPC')
                             update.select('.map-drc-rect')
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -2696,7 +2655,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -2724,8 +2683,8 @@
                                 .attr('x', d => getMap(d).x - (d3.select("#label-text-" + d.name).node().getBBox().width + 16)/2)
                                 .attr('y', d => getMap(d).y - 35)
                                 .attr('fill', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
-                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                                .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                                .style("filter", d => inclusions.includes(d.name) ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                                .attr('stroke-width', 1)
                                 .attr('stroke', d => rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                         },exit => exit.remove())
                         //Subsumes node
@@ -2747,7 +2706,7 @@
                                     // const neighborhoodLinks = links.filter(l => neighborhood.includes(l.source.name) && neighborhood.includes(l.target.name))
                                     // setZoomedNodes(neighborhoodNodes)
                                     // setZoomedLinks(neighborhoodLinks)
-                                    if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                    tooltipHover(d, "enter", e)  
                                 }, 1000)    
                             })
                             .on('mouseout', function (e,d) {
@@ -2781,7 +2740,7 @@
                                     } 
                                     else if (d.data.concept.standard_concept && inclusions.includes(d.name)) {
                                         return d.color
-                                    } else {return '#f3f3f5'}    
+                                    } else {return '#f4f4f5'}    
                                 }
                             })
                             .attr('cx', d => d.x)
@@ -2790,12 +2749,12 @@
                         update.select('.total-counts')
                             .classed('total-counts num', true)
                             .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#36126d')
+                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#1d1d23')
                             .attr('x', d => d.x)
                             .attr('y', d => cy + (genHeight[d.distance]) - 1)
                         update.select('.total-counts-label')
                             .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#36126d')
+                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#1d1d23')
                             .attr('x', d => d.x - 6)
                             .attr('y', d => cy + (genHeight[d.distance]) + 9)
                         update.select('.set-expression')
@@ -2814,14 +2773,14 @@
                                 setExcludeInclude('descendants',d.name)
                             })
                         update.select('.tree-descendants-box')
-                            .attr('stroke', d => descendantsFilter.includes(d.name) ? '#e8e8e8' : '#989898')
+                            .attr('stroke', d => descendantsFilter.includes(d.name) ? 'rgb(196, 196, 204)' : '#989898')
                             .attr('x', d => d.data.concept.standard_concept ? -2 : -11)
                             .attr('y', d => cy + (genHeight[d.distance]) + 2)
                         update.select('.tree-descendants-check')
-                            .attr('fill', d => descendantsFilter.includes(d.name) ? 'none' : '#36126d')
+                            .attr('fill', d => descendantsFilter.includes(d.name) ? 'none' : '#1d1d23')
                             .attr('y', d => cy + (genHeight[d.distance]) + 12)
                         update.select('.tree-descendants-text')
-                            .attr('fill', d => descendantsFilter.includes(d.name) ? '#4c4c4c' : '#36126d')
+                            .attr('fill', d => descendantsFilter.includes(d.name) ? '#4c4c4c' : '#1d1d23')
                             .attr('font-weight', d => descendantsFilter.includes(d.name) ? 400 : 500)
                             .attr('x', d => d.data.concept.standard_concept ? 16 : -16)
                             .attr('y', d => cy + (genHeight[d.distance]) + 12.7)
@@ -2831,14 +2790,14 @@
                                 setExcludeInclude('exclude',d.name)
                             })
                         update.select('.tree-exclude-box')
-                            .attr('stroke', d => !excludeList.includes(d.name) ? '#e8e8e8' : '#989898')
+                            .attr('stroke', d => !excludeList.includes(d.name) ? 'rgb(196, 196, 204)' : '#989898')
                             .attr('x', d => d.data.concept.standard_concept ? -2 : -11)
                             .attr('y', d => cy + (genHeight[d.distance]) - 16)
                         update.select('.tree-exclude-check')
-                            .attr('fill', d => excludeList.includes(d.name) ? '#36126d' : 'none')
+                            .attr('fill', d => excludeList.includes(d.name) ? '#1d1d23' : 'none')
                             .attr('y', d => cy + (genHeight[d.distance]) - 6)
                         update.select('.tree-exclude-text')
-                            .attr('fill', d => !excludeList.includes(d.name) ? '#4c4c4c' : '#36126d')
+                            .attr('fill', d => !excludeList.includes(d.name) ? '#4c4c4c' : '#1d1d23')
                             .attr('font-weight', d => !excludeList.includes(d.name) ? 400 : 500)
                             .attr('x', d => d.data.concept.standard_concept ? 16 : -16)
                             .attr('y', d => cy + (genHeight[d.distance]) - 5)
@@ -2856,22 +2815,15 @@
                                 overrideNodeHover(e)
                                 hoverMappings(d,'enter')
                                 setVisible(false)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    !mapRoot.includes(d.name) ? showActionLabel('Open mappings','enter',e) : showActionLabel('Close mappings','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, !mapRoot.includes(d.name) ? 'Open mappings' : 'Close mappings')
                             })
                             .on('mouseout',(e,d) => {
                                 e.stopPropagation()
                                 hoverMappings(d,'leave')
                                 setVisible(false)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
                                 e.stopPropagation()
-                                clearTimeout(e.currentTarget.__hoverTimeout__)   // don't leave 'Open/Close mappings' behind after the redraw
-                                showActionLabel('','leave')
                                 if (mapRoot.includes(d.name)) {
                                     pendingMapZoomRef.current = null
                                     const el = document.getElementById('tree-circle-' + d.name)
@@ -2910,7 +2862,7 @@
                             .transition()
                             .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                         update.select('.drc-text')
-                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? 'white' : '#36126d')
+                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? 'white' : '#1d1d23')
                             // .transition()
                             .attr('opacity', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? 1 : 0.6)
                             .attr('x', d => d.x)
@@ -2920,27 +2872,24 @@
                         update.select('.drc-label-tree')
                             .text(() => countType === 'record' || countType === 'measurement' ? ' DRC' : ' DPC')
                         update.select('.drc-rect')
-                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f3f3f5')
+                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f4f4f5')
                             .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                             .attr('x', d => d.x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                             .attr('y', d => countType === 'record' || countType === 'measurement' ? cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
                         update.select('.label')
                         .on('mouseover', (e, d) => {
                                 const el = e.currentTarget
-                                if (d.collapsed) {
-                                    el.__hoverTimeout__ = setTimeout(() => showActionLabel('Choose top-level concepts','enter',e), 1200)
-                                    return
-                                }
+                                setHoverTitle(el, d.collapsed ? 'Choose top-level concepts' : null)
+                                if (d.collapsed) return
                                 // same as hovering the node: highlight it and show its tooltip
                                 clearTimeout(el.__hoverTimeout__)
                                 el.__hoverTimeout__ = setTimeout(() => {
                                     setHovered([d.name])
-                                    if (d.levels !== '-1') tooltipHover(d, 'enter', e)
+                                    tooltipHover(d, 'enter', e)
                                 }, 1000)
                             })
                             .on('mouseout', (e,d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 if (!d.collapsed) {
                                     setHovered([])
                                     tooltipHover(d, 'leave', e)
@@ -2948,7 +2897,6 @@
                             })
                             .on('click', (e, d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (d.collapsed) { openTopList(e); return }
                                 if (!rootConcepts.includes(d.name)) {
                                     setVisible(false)
@@ -2959,18 +2907,16 @@
                             //     if (!rootConcepts.includes(d.name)) {
                             //         const el = e.currentTarget
                             //         el.__hoverTimeout__ = setTimeout(() => {
-                            //             showActionLabel('Select concept','enter',e)
+                            //             setHoverTitle(el, 'Select concept')
                             //         }, 1200)    
                             //     }
                             // })
                             // .on('mouseout', (e,d) => {
                             //     clearTimeout(e.currentTarget.__hoverTimeout__)
-                            //     showActionLabel('','leave',e)
                             //     showConfirmationPopup(d,'leave')
                             // })
                             // .on('click', (e,d) => {
                             //     clearTimeout(e.currentTarget.__hoverTimeout__)
-                            //     showActionLabel('','leave')
                             //     if (!rootConcepts.includes(d.name)) {
                             //         setVisible(false)
                             //         showConfirmationPopup(d, 'enter', e)
@@ -3009,8 +2955,8 @@
                             .attr('x', d => d.collapsed ? getLabel(d).x - 12 : getLabel(d).x - (d3.select("#label-text-" + d.name).node().getBBox().width + 16)/2)
                             .attr('y', d => getLabel(d).y - 35)
                             .attr('fill', d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? 'white' : '#f2f2f4')
-                            .style("filter", d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                            .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                            .style("filter", d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                            .attr('stroke-width', 1)
                             .attr('stroke', d => d.collapsed ? 'white' : rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                         update.select('.top-count-label')
                             .style('display', d => d.collapsedCount ? 'block' : 'none')
@@ -3285,7 +3231,7 @@
                             .attr('id', d => 'mini-circle-' + d.name)
                             .attr('r', d => countType === 'record' || countType === 'measurement' ? scaleRadius(Math.sqrt(d.record_counts)) : scaleRadius(Math.sqrt(d.person_counts)))
                             .attr('stroke-width', 1.5)
-                            .attr('stroke', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? 'none' : inclusions.includes(d.name) ? d.color : '#f3f3f5')
+                            .attr('stroke', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? 'none' : inclusions.includes(d.name) ? d.color : '#dfdfe0')
                             .attr('fill', d => {
                                 if ((countType === 'record' && d.record_counts === 0) || (d.leaf && relationship !== 'mappings') || (countType === 'person' && d.person_counts === 0)) return 'white'
                                 else {
@@ -3295,7 +3241,7 @@
                                         return t.url()
                                     }
                                     else if (d.data.concept.standard_concept && inclusions.includes(d.name)) return d.color
-                                    else return '#f3f3f5'
+                                    else return '#f4f4f5'
                                 }
                             })
                         const miniCounts = g.append('g')
@@ -3305,7 +3251,7 @@
                             .classed('mini-total-counts num', true)
                             .attr('text-anchor', 'middle')
                             .text(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#36126d')
+                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#1d1d23')
                             .style('font-size', '5px')
                             .attr('dy', 0)
                         miniCounts.append('text')
@@ -3313,7 +3259,7 @@
                             .style('font-size', '5px')
                             .attr('text-anchor', 'middle')
                             .text(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
-                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#36126d')
+                            .attr('fill', d => inclusions.includes(d.name) && !d.leaf ? getContrastColor(d.color) : '#1d1d23')
                             .attr('dy', 5)
                         const miniLabel = g.append('g').classed('mini-label', true)
                         const miniText = miniLabel.append('g').attr('id', d => 'mini-label-text-' + d.name)
@@ -3321,7 +3267,7 @@
                             .classed('mini-label-name', true)
                             .attr('text-anchor', 'middle')
                             .attr('font-weight', 500)
-                            .attr('fill', '#36126d')
+                            .attr('fill', '#1d1d23')
                             .style('font-size', '6px')
                             .text(d => {
                                 let concept_info = d.data.concept
@@ -3356,8 +3302,8 @@
                             .attr('x', d => -(d3.select("#mini-label-text-" + d.name).node().getBBox().width + 10) / 2)
                             .attr('y', d => countType === 'record' || countType === 'measurement' ? (d.data.concept.concept_code ? -scaleRadius(Math.sqrt(d.record_counts)) - 22 : -scaleRadius(Math.sqrt(d.record_counts)) - 7) : (d.data.concept.concept_code ? -scaleRadius(Math.sqrt(d.person_counts)) - 22 : -scaleRadius(Math.sqrt(d.person_counts)) - 7))
                             .attr('fill', d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? 'white' : '#f2f2f4')
-                            .style("filter", d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? "drop-shadow(0px 0px 4px rgba(0, 0, 0, 0.16))" : 'none')
-                            .attr('stroke-width', d => rootConcepts.includes(d.name) ? 2 : 1)
+                            .style("filter", d => inclusions.includes(d.name) || (countType === 'record' && d.leaf) || (countType === 'person' && d.leaf && relationship !== 'mappings') ? "drop-shadow(0px 1px 2px rgba(16, 18, 40, 0.12))" : 'none')
+                            .attr('stroke-width', 1)
                             .attr('stroke', d => rootConcepts.includes(d.name) ? '#7728ED' : 'transparent')
                             .lower()
                         return g
@@ -3467,7 +3413,7 @@
                 const title = section.append('div')    
                     .classed('list-section-title btn',true)
                     .style('opacity', d => hovered.length > 0 ? 0.2 : 1)
-                    .style('border-bottom','1px solid color-mix(in srgb, #b3b3bf, white 70%)')
+                    .style('border-bottom','1px solid var(--line)')
                     .on('click', toggleListSection)   // whole header toggles the section
                 title.append('i')
                     .classed('list-section-arrow fa-solid fa-arrow-up',true)
@@ -3487,11 +3433,11 @@
                     const itemContainer = enter.append('div')
                         .classed('list-item-container',true)
                         .each(function(d) {this.classList.add(`list-item-container${d.levels}`)})
-                        .style('border-bottom', d => d.levels === '-1' ? '0.5px solid #d3d3d3' : '0.5px solid #e8e8e8')
+                        .style('border-bottom', '1px solid var(--line)')
                     const item = itemContainer.append('div')
                         .classed('list-item',true)
                         .attr('id', d => 'list-item-'+d.name)
-                        .style('background-color', d => d.levels === '-1' ? '#f7f7f7' : 'white')
+                        .style('background-color', d => d.levels === '-1' ? 'var(--strip)' : 'white')
                         .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                     const titleSection = item.append('div')
                         .classed('list-title-section',true)
@@ -3500,9 +3446,9 @@
                         .attr('id', d => 'list-card-'+d.name)
                         .style('display','flex')
                         .style('flex-direction','column')
-                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
                         .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'white' : '#f2f2f4')
-                        .style('border', d => rootConcepts.includes(d.name) ? '2px solid #7728ED' : 'none')
+                        .style('border', d => rootConcepts.includes(d.name) ? '1px solid #7728ED' : 'none')
                     const title = conceptCard.append('div')
                         .classed('list-item-title',true)
                     const title1 = title.append('div')
@@ -3556,19 +3502,12 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     const icons = titleRight.append('div')
@@ -3584,18 +3523,11 @@
                         .style('opacity', 1)
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     icons.append('i')
@@ -3604,19 +3536,12 @@
                         .style('transform','scaleX(-1)')
                         .style('display', d => rootConcepts.includes(d.name) ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     const titleP = titleRight.append('p')
@@ -3624,20 +3549,13 @@
                         .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                     titleP.append('span')
@@ -3650,20 +3568,20 @@
                     titleP.append('span')
                         .classed('title-vocab marginRight',true)
                         .html(d => d.data.concept.vocabulary_id)   
-                    title.append('i')
-                        .classed('info-icon fa-solid fa-circle-info icon',true)  
+                    title.append(() => createInfoIconNode())
+                        .classed('info-icon info-svg icon',true)  
                         .attr('id', d => 'info-icon-'+d.name)  
-                        .style('color', '#c9c9d5')
+                        .style('color', '#a8a9b7')
                         .style('display', d => d.levels === '-1' || !d.levels ? 'none' : 'block')
-                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#9597a6'))
-                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')})
+                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#565867'))
+                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')})
                         .on('click', (e,d) => {
                             if (d3.select('#info-container-'+d.name).classed('info-open')) {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')
                                 d3.select('#info-container-'+d.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','20px')
                             } else {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#9597a6')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#565867')
                                 d3.select('#info-container-'+d.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','12px')
                             }
@@ -3672,7 +3590,7 @@
                         .classed('info-container',true)
                         .attr('id', d => 'info-container-'+d.name)
                         .style('display', d => d.levels === '-1' || !d.levels ? 'none' : 'flex')
-                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                     const infoCol1 = infoContainer.append('div')
                         .classed('info-col',true)
                     infoCol1.append('p')
@@ -3725,12 +3643,12 @@
                         .classed('list-counts',true)
                     countsRC.append('p')
                         .classed('counts-RC-p list-counts-p num',true)
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                     countsRC.append('p')
                         .classed('counts-RC-label list-counts-label',true)
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                     const countsBarRC = countsRC.append('div')
@@ -3745,12 +3663,12 @@
                     countsDRC.append('p')
                         .classed('counts-DRC-p list-counts-p num',true)
                         .style('text-align','left')
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                     countsDRC.append('p')
                         .classed('counts-DRC-label list-counts-label',true)
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                     const countsBarDRC = countsDRC.append('div')
@@ -3802,7 +3720,7 @@
                         .style('max-height', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? d.mappings.length * 100 + 'px' : '0px')
                         .style('opacity', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? 1 : 0)
                         .style('display', d => d.levels === '-1' || d.mappings.length === 0 ? 'none' : 'flex')
-                        .style('border-left', () => hovered.length > 0 ? '1px dashed #36126d20' : '1px dashed #36126d')
+                        .style('border-left', () => hovered.length > 0 ? '1px dashed #1d1d2320' : '1px dashed #1d1d23')
                     mappingsContainer.append('p')
                         .classed('mappings-title selectedText',true)
                         .attr('id', d => 'mappings-title-'+d.name)
@@ -3827,7 +3745,7 @@
                             .attr('id', d => 'list-card-'+d.name+d.source.name)
                             .style('display','flex')
                             .style('flex-direction','column')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         const mapTitle = mapConceptCard.append('div')
                             .classed('list-item-title',true)
@@ -3882,19 +3800,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -3911,18 +3822,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -3931,19 +3835,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -3951,20 +3848,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -3977,19 +3867,19 @@
                         mapTitleP.append('span')
                             .classed('title-vocab marginRight',true)
                             .html(d => d.data.concept.vocabulary_id)   
-                        mapTitle.append('i')
-                            .classed('map-info-icon fa-solid fa-circle-info icon',true)  
+                        mapTitle.append(() => createInfoIconNode())
+                            .classed('map-info-icon info-svg icon',true)  
                             .attr('id', d => 'info-icon-'+d.name+d.source.name)  
                             // .style('opacity', 0.2)
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
@@ -3997,7 +3887,7 @@
                         const mapInfoContainer = mapConceptCard.append('div')
                             .classed('map-info-container',true)
                             .attr('id', d => 'info-container-'+d.name+d.source.name)
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         const mapInfoCol1 = mapInfoContainer.append('div')
                             .classed('info-col',true)
                         mapInfoCol1.append('p')
@@ -4050,12 +3940,12 @@
                             .classed('list-counts',true)
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-p list-counts-p num',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-label list-counts-label',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         const mapCountsBarRC = mapCountsRC.append('div')
@@ -4070,12 +3960,12 @@
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-p list-counts-p num',true)
                             .style('text-align','left')
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-label list-counts-label',true)
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                         const mapCountsBarDRC = mapCountsDRC.append('div')
@@ -4097,7 +3987,7 @@
                             .transition()
                             .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                         update.select('.map-list-card')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         update.select('.map-list-title-circle')
                             .classed('list-circle-dash', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? true : false)
@@ -4139,100 +4029,72 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                         update.select('.map-info-icon')
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
                             })
                         update.select('.map-info-container')
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         update.select('.map-counts-RC-p')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         update.select('.map-counts-RC-label')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         update.select('.map-counts-RC-bar')
@@ -4249,11 +4111,11 @@
                     })
                 },update => {
                     update.select('.list-item')
-                        .style('background-color', d => d.levels === '-1' ? '#f7f7f7' : 'white')
+                        .style('background-color', d => d.levels === '-1' ? 'var(--strip)' : 'white')
                         .transition()
                         .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                     update.select('.list-card')
-                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
                         .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'white' : '#f2f2f4')
                     update.select('.list-title-circle')
                         .classed('list-circle-dash', d => ((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && (!d.leaf || (d.leaf && countType === 'person' && relationship === 'mappings')) ? true : false)
@@ -4295,99 +4157,71 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     update.select('.list-eye')
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     update.select('.list-search')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     update.select('.list-title-p')
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                         .transition()
                         .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                     update.select('.info-icon')
                         .style('display', d => d.levels === '-1' || !d.levels ? 'none' : 'block')
-                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#9597a6'))
-                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')})
+                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#565867'))
+                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')})
                         .on('click', (e,d) => {
                             if (d3.select('#info-container-'+d.name).classed('info-open')) {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')
                                 d3.select('#info-container-'+d.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','20px')
                             } else {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#9597a6')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#565867')
                                 d3.select('#info-container-'+d.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','12px')
                             }
                         })
                     update.select('.info-container')
-                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                     update.select('.counts-RC-p')
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                     update.select('.counts-RC-label')
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                     update.select('.counts-RC-bar')
@@ -4395,11 +4229,11 @@
                         .style('width', d => countType === 'record' || countType === 'measurement' ? scaleWidth(d.record_counts) + 'px' : scaleWidth(d.person_counts) + 'px' )
                         .style('background-color', d => inclusions.includes(d.name) && !d.leaf ? d.color : '#e8e8e8')
                     update.select('.counts-DRC-p')
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                     update.select('.counts-DRC-label')
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                     update.select('.counts-DRC-bar')
@@ -4433,7 +4267,7 @@
                         .transition()
                         .style('max-height', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? d.mappings.length * 100 + 'px' : '0px')
                         .style('opacity', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? 1 : 0)
-                        .style('border-left', () => hovered.length > 0 ? '1px dashed #36126d20' : '1px dashed #36126d')
+                        .style('border-left', () => hovered.length > 0 ? '1px dashed #1d1d2320' : '1px dashed #1d1d23')
                     update.select('.mappings-title')
                         .transition()
                         .style('max-height', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? '10px' : '0px')
@@ -4456,7 +4290,7 @@
                             .attr('id', d => 'list-card-'+d.name+d.source.name)
                             .style('display','flex')
                             .style('flex-direction','column')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         const mapTitle = mapConceptCard.append('div')
                             .classed('list-item-title',true)
@@ -4511,19 +4345,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -4540,18 +4367,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -4560,19 +4380,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -4580,20 +4393,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -4606,19 +4412,19 @@
                         mapTitleP.append('span')
                             .classed('title-vocab marginRight',true)
                             .html(d => d.data.concept.vocabulary_id)   
-                        mapTitle.append('i')
-                            .classed('map-info-icon fa-solid fa-circle-info icon',true)  
+                        mapTitle.append(() => createInfoIconNode())
+                            .classed('map-info-icon info-svg icon',true)  
                             .attr('id', d => 'info-icon-'+d.name+d.source.name)  
-                            .style('opacity', 0.2)
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            // .style('opacity', 0.2)   (removed: mapping info icons match the concept cards)
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
@@ -4626,7 +4432,7 @@
                         const mapInfoContainer = mapConceptCard.append('div')
                             .classed('map-info-container',true)
                             .attr('id', d => 'info-container-'+d.name+d.source.name)
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         const mapInfoCol1 = mapInfoContainer.append('div')
                             .classed('info-col',true)
                         mapInfoCol1.append('p')
@@ -4679,12 +4485,12 @@
                             .classed('list-counts',true)
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-p list-counts-p num',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-label list-counts-label',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         const mapCountsBarRC = mapCountsRC.append('div')
@@ -4699,12 +4505,12 @@
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-p list-counts-p num',true)
                             .style('text-align','left')
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-label list-counts-label',true)
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                         const mapCountsBarDRC = mapCountsDRC.append('div')
@@ -4726,7 +4532,7 @@
                             .transition()
                             .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                         update.select('.map-list-card')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         update.select('.map-list-title-circle')
                             .classed('list-circle-dash', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? true : false)
@@ -4768,100 +4574,72 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                         update.select('.map-info-icon')
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
                             })
                         update.select('.map-info-container')
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         update.select('.map-counts-RC-p')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         update.select('.map-counts-RC-label')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         update.select('.map-counts-RC-bar')
@@ -4885,11 +4663,11 @@
                     const itemContainer = enter.append('div')
                         .classed('list-item-container',true)
                         .each(function(d) {this.classList.add(`list-item-container${d.levels}`)})
-                        .style('border-bottom', d => d.levels === '-1' ? '0.5px solid #d3d3d3' : '0.5px solid #e8e8e8')
+                        .style('border-bottom', '1px solid var(--line)')
                     const item = itemContainer.append('div')
                         .classed('list-item',true)
                         .attr('id', d => 'list-item-'+d.name)
-                        .style('background-color', d => d.levels === '-1' ? '#f7f7f7' : 'white')
+                        .style('background-color', d => d.levels === '-1' ? 'var(--strip)' : 'white')
                         .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                     const titleSection = item.append('div')
                         .classed('list-title-section',true)
@@ -4898,9 +4676,9 @@
                         .attr('id', d => 'list-card-'+d.name)
                         .style('display','flex')
                         .style('flex-direction','column')
-                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
                         .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'white' : '#f2f2f4')
-                        .style('border', d => rootConcepts.includes(d.name) ? '2px solid #7728ED' : 'none')
+                        .style('border', d => rootConcepts.includes(d.name) ? '1px solid #7728ED' : 'none')
                     const title = conceptCard.append('div')
                         .classed('list-item-title',true)
                     const title1 = title.append('div')
@@ -4954,19 +4732,12 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     const icons = titleRight.append('div')
@@ -4982,18 +4753,11 @@
                         .style('opacity', 1)
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     icons.append('i')
@@ -5002,19 +4766,12 @@
                         .style('transform','scaleX(-1)')
                         .style('display', d => rootConcepts.includes(d.name) ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     const titleP = titleRight.append('p')
@@ -5022,20 +4779,13 @@
                         .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                     titleP.append('span')
@@ -5048,20 +4798,20 @@
                     titleP.append('span')
                         .classed('title-vocab marginRight',true)
                         .html(d => d.data.concept.vocabulary_id)   
-                    title.append('i')
-                        .classed('info-icon fa-solid fa-circle-info icon',true)  
+                    title.append(() => createInfoIconNode())
+                        .classed('info-icon info-svg icon',true)  
                         .attr('id', d => 'info-icon-'+d.name)  
-                        .style('color', '#c9c9d5')
+                        .style('color', '#a8a9b7')
                         .style('display', d => d.levels === '-1' || !d.levels ? 'none' : 'block')
-                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#9597a6'))
-                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')})
+                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#565867'))
+                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')})
                         .on('click', (e,d) => {
                             if (d3.select('#info-container-'+d.name).classed('info-open')) {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')
                                 d3.select('#info-container-'+d.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','20px')
                             } else {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#9597a6')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#565867')
                                 d3.select('#info-container-'+d.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','12px')
                             }
@@ -5070,7 +4820,7 @@
                         .classed('info-container',true)
                         .attr('id', d => 'info-container-'+d.name)
                         .style('display', d => d.levels === '-1' || !d.levels ? 'none' : 'flex')
-                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                     const infoCol1 = infoContainer.append('div')
                         .classed('info-col',true)
                     infoCol1.append('p')
@@ -5123,12 +4873,12 @@
                         .classed('list-counts',true)
                     countsRC.append('p')
                         .classed('counts-RC-p list-counts-p num',true)
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                     countsRC.append('p')
                         .classed('counts-RC-label list-counts-label',true)
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                     const countsBarRC = countsRC.append('div')
@@ -5143,12 +4893,12 @@
                     countsDRC.append('p')
                         .classed('counts-DRC-p list-counts-p num',true)
                         .style('text-align','left')
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                     countsDRC.append('p')
                         .classed('counts-DRC-label list-counts-label',true)
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                     const countsBarDRC = countsDRC.append('div')
@@ -5200,7 +4950,7 @@
                         .style('max-height', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? d.mappings.length * 100 + 'px' : '0px')
                         .style('opacity', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? 1 : 0)
                         .style('display', d => d.levels === '-1' || d.mappings.length === 0 ? 'none' : 'flex')
-                        .style('border-left', () => hovered.length > 0 ? '1px dashed #36126d20' : '1px dashed #36126d')
+                        .style('border-left', () => hovered.length > 0 ? '1px dashed #1d1d2320' : '1px dashed #1d1d23')
                     mappingsContainer.append('p')
                         .classed('mappings-title selectedText',true)
                         .attr('id', d => 'mappings-title-'+d.name)
@@ -5225,7 +4975,7 @@
                             .attr('id', d => 'list-card-'+d.name+d.source.name)
                             .style('display','flex')
                             .style('flex-direction','column')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         const mapTitle = mapConceptCard.append('div')
                             .classed('list-item-title',true)
@@ -5280,19 +5030,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -5309,18 +5052,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -5329,19 +5065,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -5349,20 +5078,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -5375,19 +5097,19 @@
                         mapTitleP.append('span')
                             .classed('title-vocab marginRight',true)
                             .html(d => d.data.concept.vocabulary_id)   
-                        mapTitle.append('i')
-                            .classed('map-info-icon fa-solid fa-circle-info icon',true)  
+                        mapTitle.append(() => createInfoIconNode())
+                            .classed('map-info-icon info-svg icon',true)  
                             .attr('id', d => 'info-icon-'+d.name+d.source.name)  
                             // .style('opacity', 0.2)
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
@@ -5395,7 +5117,7 @@
                         const mapInfoContainer = mapConceptCard.append('div')
                             .classed('map-info-container',true)
                             .attr('id', d => 'info-container-'+d.name+d.source.name)
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         const mapInfoCol1 = mapInfoContainer.append('div')
                             .classed('info-col',true)
                         mapInfoCol1.append('p')
@@ -5448,12 +5170,12 @@
                             .classed('list-counts',true)
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-p list-counts-p num',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-label list-counts-label',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         const mapCountsBarRC = mapCountsRC.append('div')
@@ -5468,12 +5190,12 @@
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-p list-counts-p num',true)
                             .style('text-align','left')
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-label list-counts-label',true)
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                         const mapCountsBarDRC = mapCountsDRC.append('div')
@@ -5495,7 +5217,7 @@
                             .transition()
                             .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                         update.select('.map-list-card')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         update.select('.map-list-title-circle')
                             .classed('list-circle-dash', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? true : false)
@@ -5537,100 +5259,72 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                         update.select('.map-info-icon')
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
                             })
                         update.select('.map-info-container')
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         update.select('.map-counts-RC-p')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         update.select('.map-counts-RC-label')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         update.select('.map-counts-RC-bar')
@@ -5647,11 +5341,11 @@
                     })
                 },update => {
                     update.select('.list-item')
-                        .style('background-color', d => d.levels === '-1' ? '#f7f7f7' : 'white')
+                        .style('background-color', d => d.levels === '-1' ? 'var(--strip)' : 'white')
                         .transition()
                         .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                     update.select('.list-card')
-                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                        .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
                         .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'white' : '#f2f2f4')
                     update.select('.list-title-circle')
                         .classed('list-circle-dash', d => ((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && (!d.leaf || (d.leaf && countType === 'person' && relationship === 'mappings')) ? true : false)
@@ -5693,99 +5387,71 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     update.select('.list-eye')
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     update.select('.list-search')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     update.select('.list-title-p')
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                         .transition()
                         .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                     update.select('.info-icon')
                         .style('display', d => d.levels === '-1' || !d.levels ? 'none' : 'block')
-                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#9597a6'))
-                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')})
+                        .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name).transition().style('color','#565867'))
+                        .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name).classed('info-open')) d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')})
                         .on('click', (e,d) => {
                             if (d3.select('#info-container-'+d.name).classed('info-open')) {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#c9c9d5')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#a8a9b7')
                                 d3.select('#info-container-'+d.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','20px')
                             } else {
-                                d3.select('#info-icon-'+d.name).transition().style('color','#9597a6')
+                                d3.select('#info-icon-'+d.name).transition().style('color','#565867')
                                 d3.select('#info-container-'+d.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                 d3.select('#list-card-'+d.name).transition().style('border-radius','12px')
                             }
                         })
                     update.select('.info-container')
-                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                        .style('border-top', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                     update.select('.counts-RC-p')
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                     update.select('.counts-RC-label')
-                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) && !d.leaf ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) && !d.leaf ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                     update.select('.counts-RC-bar')
@@ -5793,11 +5459,11 @@
                         .style('width', d => countType === 'record' || countType === 'measurement' ? scaleWidth(d.record_counts) + 'px' : scaleWidth(d.person_counts) + 'px' )
                         .style('background-color', d => inclusions.includes(d.name) && !d.leaf ? d.color : '#e8e8e8')
                     update.select('.counts-DRC-p')
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                     update.select('.counts-DRC-label')
-                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#36126d' : '#9597a6')
+                        .style('color', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? '#1d1d23' : '#565867')
                         .style('font-weight', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 500 : 400)
                         .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                     update.select('.counts-DRC-bar')
@@ -5831,7 +5497,7 @@
                         .transition()
                         .style('max-height', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? d.mappings.length * 100 + 'px' : '0px')
                         .style('opacity', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? 1 : 0)
-                        .style('border-left', () => hovered.length > 0 ? '1px dashed #36126d20' : '1px dashed #36126d')
+                        .style('border-left', () => hovered.length > 0 ? '1px dashed #1d1d2320' : '1px dashed #1d1d23')
                     update.select('.mappings-title')
                         .transition()
                         .style('max-height', d => mapRoot.includes(d.name) || d.mappings.map(m => m.name).some(map => hovered.includes(map)) ? '10px' : '0px')
@@ -5854,7 +5520,7 @@
                             .attr('id', d => 'list-card-'+d.name+d.source.name)
                             .style('display','flex')
                             .style('flex-direction','column')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         const mapTitle = mapConceptCard.append('div')
                             .classed('list-item-title',true)
@@ -5909,19 +5575,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -5938,18 +5597,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -5958,19 +5610,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -5978,20 +5623,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -6004,19 +5642,19 @@
                         mapTitleP.append('span')
                             .classed('title-vocab marginRight',true)
                             .html(d => d.data.concept.vocabulary_id)   
-                        mapTitle.append('i')
-                            .classed('map-info-icon fa-solid fa-circle-info icon',true)  
+                        mapTitle.append(() => createInfoIconNode())
+                            .classed('map-info-icon info-svg icon',true)  
                             .attr('id', d => 'info-icon-'+d.name+d.source.name)  
-                            .style('opacity', 0.2)
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            // .style('opacity', 0.2)   (removed: mapping info icons match the concept cards)
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
@@ -6024,7 +5662,7 @@
                         const mapInfoContainer = mapConceptCard.append('div')
                             .classed('map-info-container',true)
                             .attr('id', d => 'info-container-'+d.name+d.source.name)
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         const mapInfoCol1 = mapInfoContainer.append('div')
                             .classed('info-col',true)
                         mapInfoCol1.append('p')
@@ -6077,12 +5715,12 @@
                             .classed('list-counts',true)
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-p list-counts-p num',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         mapCountsRC.append('p')
                             .classed('map-counts-RC-label list-counts-label',true)
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         const mapCountsBarRC = mapCountsRC.append('div')
@@ -6097,12 +5735,12 @@
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-p list-counts-p num',true)
                             .style('text-align','left')
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
                         mapCountsDRC.append('p')
                             .classed('map-counts-DRC-label list-counts-label',true)
-                            .style('color', '#9597a6')
+                            .style('color', '#565867')
                             .style('font-weight', 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC')
                         const mapCountsBarDRC = mapCountsDRC.append('div')
@@ -6124,7 +5762,7 @@
                             .transition()
                             .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
                         update.select('.map-list-card')
-                            .style('box-shadow', d => inclusions.includes(d.name) ? '0 0 0 1px rgba(0, 0, 0, 0.02),0 2px 10px rgba(0, 0, 0, 0.15)' : 'none')
+                            .style('box-shadow', d => inclusions.includes(d.name) ? 'var(--shadow-soft)' : 'none')
                             .style('background-color', d => d.levels === '-1' ? 'none' : inclusions.includes(d.name) ? 'white' : '#f2f2f4')
                         update.select('.map-list-title-circle')
                             .classed('list-circle-dash', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? true : false)
@@ -6166,100 +5804,72 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                         update.select('.map-info-icon')
-                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6'))
-                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')})
+                            .on('mouseover',(e,d) => d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867'))
+                            .on('mouseout', (e,d) => {if(!d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')})
                             .on('click', (e,d) => {
                                 if (d3.select('#info-container-'+d.name+d.source.name).classed('info-open')) {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#c9c9d5')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#a8a9b7')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', false).transition().style('opacity',0).style('height','0px').style('padding-top','0px').style('margin','0px 0px 0px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','20px')
                                 } else {
-                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#9597a6')
+                                    d3.select('#info-icon-'+d.name+d.source.name).transition().style('color','#565867')
                                     d3.select('#info-container-'+d.name+d.source.name).classed('info-open', true).transition().style('opacity',1).style('height','45px').style('padding-top','4px').style('margin','4px 4px 4px 22px')
                                     d3.select('#list-card-'+d.name+d.source.name).transition().style('border-radius','12px')
                                 }
                             })
                         update.select('.map-info-container')
-                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #36126d, white 85%)')
+                            .style('border-top', d => inclusions.includes(d.name) ? '1px solid #e7e7eb' : '1px solid color-mix(in srgb, #1d1d23, white 85%)')
                         update.select('.map-counts-RC-p')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(d => countType === 'record' || countType === 'measurement' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
                         update.select('.map-counts-RC-label')
-                            .style('color', d => inclusions.includes(d.name) ? '#36126d' : '#9597a6')
+                            .style('color', d => inclusions.includes(d.name) ? '#1d1d23' : '#565867')
                             .style('font-weight', d => inclusions.includes(d.name) ? 500 : 400)
                             .html(() => countType === 'record' || countType === 'measurement' ? 'RC' : 'PC')
                         update.select('.map-counts-RC-bar')
@@ -6288,18 +5898,19 @@
         }
         // expand and collapse tree
         function handleExpand() {
-            if (d3.select('#expand').style('display') === 'block') {
-                d3.select("#graph-section").style('width', "40vw")
-                d3.select('#expand').style('display', 'none') 
-                d3.select('#compress').style('display', 'block') 
-                setGraphSectionWidth('40vw')
-            } else {
-                d3.select("#graph-section").style('width', "60vw")
-                d3.select('#expand').style('display', 'block')  
-                d3.select('#compress').style('display', 'none') 
-                setGraphSectionWidth('60vw')  
-            }
+            const expand = graphSectionWidth !== '40vw'
+            d3.select("#graph-section").style('width', expand ? "40vw" : "60vw")
+            setGraphSectionWidth(expand ? '40vw' : '60vw')
         }
+        // the button follows the width state: compress icon + dark border while the sidebar is expanded
+        useEffect(() => {
+            const expanded = graphSectionWidth === '40vw'
+            d3.select('#expand').style('display', expanded ? 'none' : 'block')
+            d3.select('#compress').style('display', expanded ? 'block' : 'none')
+            d3.select('#expand-btn').classed('expanded', expanded)
+        }, [graphSectionWidth])
+        // a new set resets the sidebar to its normal width (App sets the width on the page): keep the state in step
+        useEffect(() => { setGraphSectionWidth('60vw') }, [rootConcepts])
         // hovering
         function updateHoverOpacity() {
             // TREE VIEW
@@ -6344,7 +5955,7 @@
                 .style('opacity', d => hovered.length > 0 && !hovered.includes(d.name) ? 0.2 : 1)
             d3.selectAll('.mappings-container')
                 .classed('is-hovered', hovered.length > 0)
-                .style('border-left', () => hovered.length > 0 ? '1px dashed #36126d20' : '1px dashed #36126d')
+                .style('border-left', () => hovered.length > 0 ? '1px dashed #1d1d2320' : '1px dashed #1d1d23')
             d3.selectAll('.mappings-title')
                 .style('opacity', d => mapRoot.includes(d.name) ? hovered.length > 0 ? 0.2 : 1 : 0)
         }
@@ -6469,9 +6080,9 @@
                             .style('font-weight', d => maxLevel === d ? 500 : 400)
                             .style('width','100%')
                             .style('text-align','center')
-                            .style('color', d => maxLevel === d  ? '#36126d' : '#9597a6')
-                            .on('mouseover', (e,d) => d3.select('#level-'+d).style('color', '#36126d').style('font-weight',500))
-                            .on('mouseout', (e,d) => d3.select('#level-'+d).style('color', d => maxLevel === d ? '#36126d' : '#9597a6').style('font-weight',() => maxLevel === d ? 500 : 400))
+                            .style('color', d => maxLevel === d  ? '#1d1d23' : '#565867')
+                            .on('mouseover', (e,d) => d3.select('#level-'+d).style('color', '#1d1d23').style('font-weight',500))
+                            .on('mouseout', (e,d) => d3.select('#level-'+d).style('color', d => maxLevel === d ? '#1d1d23' : '#565867').style('font-weight',() => maxLevel === d ? 500 : 400))
                             .on('click',(e,d) => {
                                 if (levelFilter !== d) {
                                     if (initialPrune) setInitialPrune(false)
@@ -6488,9 +6099,9 @@
                             .style('font-weight', d => maxLevel === d ? 500 : 400)
                             .style('opacity', d => countType === 'person' && maxPersonLevel ? d > maxPersonLevel ? 0.5 : 1 : 1)
                             .style('pointer-events', d => countType === 'person' && maxPersonLevel ? d > maxPersonLevel ? 'none' : 'all' : 'all')
-                            .style('color', d => maxLevel === d  ? '#36126d' : '#9597a6')
-                            .on('mouseover', (e,d) => d3.select('#level-'+d).style('color', '#36126d').style('font-weight',500))
-                            .on('mouseout', (e,d) => d3.select('#level-'+d).style('color', d => maxLevel === d ? '#36126d' : '#9597a6').style('font-weight',() => maxLevel === d ? 500 : 400))
+                            .style('color', d => maxLevel === d  ? '#1d1d23' : '#565867')
+                            .on('mouseover', (e,d) => d3.select('#level-'+d).style('color', '#1d1d23').style('font-weight',500))
+                            .on('mouseout', (e,d) => d3.select('#level-'+d).style('color', d => maxLevel === d ? '#1d1d23' : '#565867').style('font-weight',() => maxLevel === d ? 500 : 400))
                             .on('click',(e,d) => {
                                 if (levelFilter !== d) {
                                     if (initialPrune) setInitialPrune(false)
@@ -6506,6 +6117,18 @@
 
                 // classes
                 document.getElementById("header-classes").style.maxWidth =  document.getElementById("sidebar-filters").clientWidth - document.getElementById('levels-container').clientWidth - document.getElementById('classes-label-container').clientWidth - document.getElementById("filter-title").clientWidth - 40 + 'px'
+                // like the sex / age filters: nothing is ticked while the filter is off (['All']); clicking ticks a class
+                // (only ticked classes are shown), clicking it again unticks it, and unticking the last one turns the filter off
+                const isOn = c => !classFilter.includes('All') && classFilter.includes(c)
+                const selectClass = c => {
+                    let newFilter
+                    if (classFilter.includes('All')) newFilter = [c]
+                    else if (classFilter.includes(c)) newFilter = classFilter.filter(x => x !== c)
+                    else newFilter = [...classFilter, c]
+                    if (newFilter.length === 0) newFilter = ['All']
+                    setRemovedClasses(newFilter.includes('All') ? [] : fullClassList.filter(x => !newFilter.includes(x)))
+                    setClassFilter(newFilter)
+                }
                 d3.select('#dropdown-classes').selectAll('.class').data(fullClassList, d => d)
                     .join(enter => {
                         const container = enter.append('div')
@@ -6513,92 +6136,28 @@
                             .style('opacity', d => allClasses.includes(d) ? 1 : 0.2) 
                         container.append('div') 
                             .classed('class-check-box checkBox',true)
+                            .each(function () { d3.select(this).append('i').classed('fa-solid fa-check', true) })
                             .attr('id', d => 'check-box-'+d.replace(/\s+/g, ""))
-                            .style('background-color', d => classFilter.includes(d) || classFilter.includes('All') ? '#36125d' : 'transparent')
-                            .style('border', d => classFilter.includes(d) || classFilter.includes('All') ? '1px solid #36125d' : '1px solid #d2d2d9')
-                            .on('click', (e,d) => {
-                                let newFilter = []
-                                if (classFilter.includes('All')) {
-                                    if (allClasses.length > 1) {
-                                        newFilter = allClasses.filter(c => c !== d)
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                    } 
-                                }
-                                else if (!classFilter.includes(d)) {
-                                    newFilter = [...classFilter,d]
-                                    const newRemoved = removedClasses.filter(c => c !== d)
-                                    setRemovedClasses(newRemoved)
-                                    setClassFilter(newFilter)
-                                }
-                                else {
-                                    if (classFilter.length > 1) {
-                                        newFilter = classFilter.filter(c => c !== d)  
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                        if (newFilter.length === 0) {
-                                            d3.select('#open-classes').style('display', 'block')
-                                            d3.select('#close-classes').style('display', 'none') 
-                                            d3.select('#dropdown-classes').style('visibility','hidden')    
-                                        }    
-                                    } 
-                                }
-                            })
+                            .classed('checked', d => isOn(d))
+                            .on('click', (e,d) => selectClass(d))
                         container.append('p')
                             .classed('class-p',true)
                             .attr('id', d => 'class-'+d.replace(/\s+/g, ""))
-                            .style('font-weight', d => classFilter.includes(d) || classFilter.includes('All') ? 500 : 400)
-                            .style('color', d => classFilter.includes(d) || classFilter.includes('All') ? '#36125d' : '#b3b3bf')
+                            .style('font-weight', d => isOn(d) ? 500 : 400)
+                            .style('color', d => isOn(d) ? '#1d1d23' : '#565867')
                             .html(d => d)
                     },update =>{
                         update 
                             .style('opacity', d => allClasses.includes(d) ? 1 : 0.2) 
                         update.select('.class-check-box')
-                            .style('background-color', d => classFilter.includes(d) || classFilter.includes('All') ? '#36125d' : 'transparent')
-                            .style('border', d => classFilter.includes(d) || classFilter.includes('All') ? '1px solid #36125d' : '1px solid #d2d2d9')
-                            .on('click', (e,d) => {
-                                let newFilter = []
-                                if (classFilter.includes('All')) {
-                                    if (allClasses.length > 1) {
-                                        newFilter = allClasses.filter(c => c !== d)
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                    } 
-                                }
-                                else if (!classFilter.includes(d)) {
-                                    newFilter = [...classFilter,d]
-                                    const newRemoved = removedClasses.filter(c => c !== d)
-                                    setRemovedClasses(newRemoved)
-                                    setClassFilter(newFilter)
-                                }
-                                else {
-                                    if (classFilter.length > 1) {
-                                        newFilter = classFilter.filter(c => c !== d)  
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                        if (newFilter.length === 0) {
-                                            d3.select('#open-classes').style('display', 'block')
-                                            d3.select('#close-classes').style('display', 'none') 
-                                            d3.select('#dropdown-classes').style('visibility','hidden')    
-                                        }    
-                                    } 
-                                }
-                            })
+                            .classed('checked', d => isOn(d))
+                            .on('click', (e,d) => selectClass(d))
                         update.select('.class-p')
-                            .style('font-weight', d => classFilter.includes(d) || classFilter.includes('All') ? 500 : 400)
-                            .style('color', d => classFilter.includes(d) || classFilter.includes('All') ? '#36125d' : '#b3b3bf')
+                            .style('font-weight', d => isOn(d) ? 500 : 400)
+                            .style('color', d => isOn(d) ? '#1d1d23' : '#565867')
                             .html(d => d)
                     })
-                let classSelections = classFilter
-                if (fullClassList.every(c => classSelections.includes(c)) && fullClassList.length > 1) classSelections = ['All']
+                const classSelections = classFilter
                 d3.select('#header-classes').classed('dropdownHeader-flexPadding',!classSelections.includes('All') ? true : false)
                 const selections = d3.select('#class-selections')
                     .selectAll('.class-selection')
@@ -6622,12 +6181,7 @@
                 )
                 merged
                     .on('click', (e, d) => {
-                        let classes = classFilter.filter(c => c !== d) 
-                        if (classes.length === 0) classes = ['All']
-                        let newRemoved = removedClasses
-                        newRemoved.push(d)
-                        setRemovedClasses(newRemoved)
-                        setClassFilter(classes)  
+                        selectClass(d)
                     })
                 document.getElementById("header-classes").style.minWidth =  document.getElementById('dropdown-classes').clientWidth - 12 + 'px'
             }
@@ -6855,7 +6409,7 @@
         useEffect(() => {
             if (fullTree.nodes && fullTree.mappings) {
                 const sum = countType === 'record' || countType === 'measurement' ? d3.sum(fullTree.allNodes.filter(n => inclusions.includes(n.name)).map(n => n.record_counts)) : d3.sum(fullTree.allNodes.filter(n => inclusions.includes(n.name)).map(n => n.person_counts))
-                d3.select('#set-total-counts').html(sum)    
+                d3.select('#set-total-counts').text(d3.format(',')(sum))   // 122,696    
             }      
         },[inclusions,countType])
 
@@ -6894,26 +6448,30 @@
                     <div className = 'flex' style = {{alignItems:'flex-start',marginBottom:4}}><div className = 'selectedText' style = {{color:'#7728ED',width:'80px',flexShrink:0}}>Exclude:</div><div>Removes this concept from the set.</div></div>
                     <div className = 'flex' style = {{alignItems:'flex-start'}}><div className = 'selectedText' style = {{color:'#7728ED',width:'80px',flexShrink:0}}>Descendants:</div><div>Includes all concepts below this one in the hierarchy. Paired with Exclude, it removes this concept and its descendants.</div></div>
                 </div>
-                <div id = "sidebar-content">
-                    <div className='flex margin' style = {{width:'calc(100% - 2em)',justifyContent:'space-between'}}>
+                {/* set / list view: a column, so the set or list fills the room under the filters (see #sidebar-content.set-view / .list-view) */}
+                <div id = "sidebar-content" className = {view === 'set' ? 'set-view' : view === 'list' ? 'list-view' : ''}>
+                    <div className='flex' id = "view-toggle-row">
                         <div className = 'toggle' id = "view-toggle">
-                            <div className = 'mainBtn slider' id='slider-view' style = {{left:5}}>''</div>
+                            <div className = 'mainBtn slider' id='slider-view'>''</div>
                             
-                            <div className = 'btn toggle-itm' role = 'button' aria-pressed = {view === 'set'} id = "set-toggle" onClick={() => {setView('set');moveSlider(0,100,'view')}} style = {{fontWeight:view === 'set' ? 500 : 400,color:view === 'set' ? '#36126d' : '#9597a6'}}>Concept Set</div>
-                            <div className = 'btn toggle-itm' role = 'button' aria-pressed = {view === 'list'} id = "list-toggle" onClick={() => {setView('list');moveSlider(1,100,'view')}} style = {{fontWeight:view === 'list' ? 500 : 400,color:view === 'list' ? '#36126d' : '#9597a6'}}>List</div>
-                            <div className = 'btn toggle-itm' role = 'button' aria-pressed = {view === 'tree'} id = "tree-toggle" onClick={() => {setView('tree');moveSlider(2,100,'view')}} style = {{fontWeight:view === 'tree' ? 500 : 400,color:view === 'tree' ? '#36126d' : '#9597a6'}}>Hierarchy</div>
+                            <div className = 'btn toggle-itm' role = 'button' aria-pressed = {view === 'set'} id = "set-toggle" onClick={() => {setView('set');moveSlider(0,100,'view')}} style = {{fontWeight:view === 'set' ? 500 : 400,color:view === 'set' ? '#1d1d23' : '#565867'}}>Concept Set</div>
+                            <div className = 'btn toggle-itm' role = 'button' aria-pressed = {view === 'list'} id = "list-toggle" onClick={() => {setView('list');moveSlider(1,100,'view')}} style = {{fontWeight:view === 'list' ? 500 : 400,color:view === 'list' ? '#1d1d23' : '#565867'}}>List</div>
+                            <div className = 'btn toggle-itm' role = 'button' aria-pressed = {view === 'tree'} id = "tree-toggle" onClick={() => {setView('tree');moveSlider(2,100,'view')}} style = {{fontWeight:view === 'tree' ? 500 : 400,color:view === 'tree' ? '#1d1d23' : '#565867'}}>Hierarchy</div>
                         </div> 
-                        <div>
-                            <FontAwesomeIcon style = {{display:'block'}} icon={faExpand} id = "expand" className = "fa-thin icon expand-compress" onClick={handleExpand} />
-                            <FontAwesomeIcon style = {{display:'none'}} icon={faCompress} id = "compress" className = "fa-thin icon expand-compress" onClick={handleExpand} /> 
+                        <div className = 'flex' style = {{alignItems:'center'}}>
+                            {/* one bordered button; the icon inside swaps between expand and compress */}
+                            <div className = "btn icon-btn" id = "expand-btn" role = "button" aria-label = "Expand or collapse the sidebar" onClick={handleExpand}>
+                                <FontAwesomeIcon style = {{display:'block'}} icon={faExpand} id = "expand" className = "fa-thin icon expand-compress" />
+                                <FontAwesomeIcon style = {{display:'none'}} icon={faCompress} id = "compress" className = "fa-thin icon expand-compress" />
+                            </div>
                         </div>  
                     </div>
                     <div className = "selectionsContainer removeRightShadow">
-                        <div className = "filters" id = "sidebar-filters" style = {{borderTop:'1px solid #d3d3dd'}}>
-                            <p id = "filter-title" className='selectedText' style = {{paddingLeft:'1.5em',paddingRight:'1em',fontSize:'11px'}}>FILTERS</p>
+                        <div className = "filters" id = "sidebar-filters" style = {{borderTop:'1px solid var(--line)'}}>
+                            <p id = "filter-title" className='selectedText' style = {{paddingLeft:'1em',paddingRight:'1em',fontSize:'12px'}}>Filters</p>
                             <div className="filterContainer" id = 'levels-container' style = {{borderRight:'none'}}>
                                 {/* <div className = {`btn flex ${levelFilter < fullTreeMax ? "greyBtn" : ""}`} onMouseEnter = {()=>d3.select('#reset-levels').style('opacity',1)} onMouseLeave = {()=>d3.select('#reset-levels').style('opacity',0.3)} style = {{padding: '3px 5px 3px 5px',borderRadius: '4px'}}  */}
-                                <div className = 'btn flex' onMouseEnter = {()=>d3.select('#reset-levels').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-levels').style('color','#c9c9d5')} 
+                                <div className = {`btn flex sidebar-filter-title ${levelFilter < fullTreeMax ? 'active' : ''}`} 
                                     onClick = {() => {
                                         setLevelFilter(fullTreeMax)
                                         d3.select('#open-levels').style('display', 'block')
@@ -6924,10 +6482,10 @@
                                 >
                                     {/* <p className = 'filterLabel' style = {{fontWeight: levelFilter < fullTreeMax ? 500 : 400,opacity: levelFilter < fullTreeMax ? 1 : 0.7}}>{levelFilter < fullTreeMax ? 'Clear Level' : 'Level'}</p> */}
                                     <p className = 'filterLabel'>Level</p>
-                                    <FontAwesomeIcon style = {{display: levelFilter < fullTreeMax ? 'block' : 'none',marginTop:1}} className = "resetFilter fa-solid icon" id = "reset-levels" icon={faX} />
+                                    {levelFilter < fullTreeMax && <span className = "filter-clear" id = "reset-levels"><FontAwesomeIcon icon={faX} /></span>}
                                 </div>
                                 <div className = 'dropdownContainer'>
-                                    <div className = "dropdownHeader btn filterMargin" id = "header-levels" style = {{border: levelFilter < fullTreeMax ? '1px solid #ddd4f7' : '1px solid #ecedf0',overflow:'hidden'}}
+                                    <div className = "dropdownHeader btn filterMargin" id = "header-levels" style = {{border: levelFilter < fullTreeMax ? '1px solid transparent' : '1px solid #ecedf0',overflow:'hidden'}}
                                         onClick = {() => {
                                             if (d3.select('#open-levels').style('display') === 'block') {
                                                 d3.select('#open-levels').style('display', 'none')
@@ -6949,9 +6507,10 @@
                             </div>
                             <div className="filterContainer" id = 'classes-container' style = {{borderRight:'none'}}>
                                 {/* <div id = 'classes-label-container' className = {`btn flex ${classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? "greyBtn" : ""}`} onMouseEnter = {()=>d3.select('#reset-classes').style('opacity',1)} onMouseLeave = {()=>d3.select('#reset-classes').style('opacity',0.3)} style = {{padding: '3px 5px 3px 5px',borderRadius: '4px'}}  */}
-                                <div id = 'classes-label-container' className = 'btn flex' onMouseEnter = {()=>d3.select('#reset-classes').style('color','#9597a6')} onMouseLeave = {()=>d3.select('#reset-classes').style('color','#c9c9d5')}     
+                                <div id = 'classes-label-container' className = {`btn flex sidebar-filter-title ${classFilter && !classFilter.includes('All') ? 'active' : ''}`}     
                                     onClick = {() => {
-                                            setClassFilter(fullClassList)
+                                            setClassFilter(['All'])
+                                            setRemovedClasses([])
                                             d3.select('#open-classes').style('display', 'block')
                                             d3.select('#close-classes').style('display', 'none') 
                                             d3.select('#dropdown-classes').style('visibility','hidden')
@@ -6960,7 +6519,7 @@
                                 >
                                     {/* <p className = 'filterLabel' style = {{fontWeight: classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 500 : 400, opacity: classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 1 : 0.7}}>{classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 'Clear Classes' : 'Classes'}</p> */}
                                     <p className = 'filterLabel'>Class</p>
-                                    <FontAwesomeIcon style = {{marginTop:1,display: classFilter && (classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 'none' : 'block'}} className = "resetFilter fa-solid icon" id = "reset-classes" icon={faX} />    
+                                    {classFilter && !classFilter.includes('All') && <span className = "filter-clear" id = "reset-classes"><FontAwesomeIcon icon={faX} /></span>}    
                                 </div>
                                 <div className = 'dropdownContainer'>
                                     <div className = "dropdownHeader btn filterMargin" id = "header-classes" 
@@ -6994,11 +6553,12 @@
                             <p className = "selectedText" >{countType === 'record' || countType === 'measurement' ? 'DRC' : 'DPC'}</p>
                         </div>
                         <div id = "set-items"></div>
-                        <div id = "set-total">
-                            <div className = 'flex btn' style = {{pointerEvents:showRootLine ? 'all' : 'none'}} onMouseEnter={() => {setHovered(['rootline'])}} onMouseLeave={() => {setHovered([])}}>
-                                <img className = 'marginRightLg' id = "rootline-icon" src={rootLineIcon} alt="root descendants line icon"/>
-                                <p className = "selectedText">Total Descendant Counts:<span className = "num" id = "set-total-counts"  style = {{marginLeft:10}}></span></p>    
+                        <div id = "set-total" className = 'btn' style = {{pointerEvents:showRootLine ? 'all' : 'none'}} onMouseEnter={() => {setHovered(['rootline'])}} onMouseLeave={() => {setHovered([])}}>
+                            <div className = 'flex' id = "set-total-label">
+                                <img id = "rootline-icon" src={rootLineIcon} alt="root descendants line icon"/>
+                                <p>{countType === 'person' || countType === 'prevalence' || countType === 'incidence' ? 'Total Descendant Person Counts' : 'Total Descendant Counts'}</p>
                             </div>
+                            <span className = "num" id = "set-total-counts"></span>
                         </div>
                     </div>
                     <div className = 'sidebarContainer' id = "list-container" style = {{display: view === 'List' ? 'block' : 'none'}}></div>
@@ -7034,12 +6594,12 @@
                                             <p className="selectedText">Parent concepts ({topAll.length})</p>
                                             <div className="flex" style={{ gap: 12 }}>
                                                 {!allAdded && (
-                                                    <p className="btn" style={{ color: '#36126d', fontWeight: 500 }} onClick={addAllTop}>
+                                                    <p className="btn" style={{ color: '#1d1d23', fontWeight: 500 }} onClick={addAllTop}>
                                                         Add all{q ? ` (${topShown.length})` : ''}
                                                     </p>
                                                 )}
                                                 {expandedTop.length > 0 && (
-                                                    <p className="btn" style={{ color: '#9597a6' }} onClick={() => setExpandedTop([])}>Clear</p>
+                                                    <p className="btn" style={{ color: '#565867' }} onClick={() => setExpandedTop([])}>Clear</p>
                                                 )}
                                             </div>
                                         </div>
@@ -7053,8 +6613,9 @@
                                             return (
                                                 <div key={n.name} className="btn flex" onClick={() => toggleTop(n.name)}
                                                     style={{ padding: '6px 12px', justifyContent: 'flex-start', gap: 8, background: on ? '#f3effd' : 'white' }}>
-                                                    <div style={{ width: 10, height: 10, flexShrink: 0, borderRadius: '50%',
-                                                        border: '1px solid ' + (on ? '#36125d' : '#cccccc'), background: on ? '#36125d' : 'transparent' }} />
+                                                    <div className={`checkBox ${on ? 'checked' : ''}`} style={{ marginRight: 0 }}>
+                                                        <i className="fa-solid fa-plus" />
+                                                    </div>
                                                     <p style={{ textAlign: 'left' }}>
                                                         <span className="selectedText marginRight">{c.concept_name || c.concept_id}</span>
                                                         {c.concept_name && c.concept_code && <span className="num marginRight" style={{ fontWeight: 500 }}>{c.concept_code}</span>}
@@ -7063,8 +6624,8 @@
                                                 </div>
                                             )
                                         })}
-                                        {topShown.length > 200 && <p style={{ padding: 10, color: '#9597a6' }}>Showing 200 of {topShown.length}. Search to narrow.</p>}
-                                        {topShown.length === 0 && <p style={{ padding: 10, color: '#9597a6' }}>No matches</p>}
+                                        {topShown.length > 200 && <p style={{ padding: 10, color: '#565867' }}>Showing 200 of {topShown.length}. Search to narrow.</p>}
+                                        {topShown.length === 0 && <p style={{ padding: 10, color: '#565867' }}>No matches</p>}
                                     </div>
                                 </div>
                             </>,
@@ -7091,7 +6652,7 @@
                                     background: 'white',
                                     border: '1px solid #e8e8e8',
                                     borderRadius: 6,
-                                    boxShadow: '0px 0px 8px rgba(0,0,0,0.1)',
+                                    boxShadow: 'var(--shadow-float)',
                                     display: 'none',
                                     cursor: 'grab',
                                     touchAction: 'none',
