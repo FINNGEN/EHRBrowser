@@ -24,6 +24,7 @@
     import chroma from 'chroma-js';
     import { hover } from '@testing-library/user-event/dist/hover.js';
     import TreeLegend from './treeLegend';
+    import { setHoverTitle } from '../../hoverTitle'
 
     function SideBar (props) {
         const navigate = useNavigate()
@@ -61,7 +62,6 @@
         const setInitialPrune = props.setInitialPrune
         const hovered = props.hovered
         const setHovered = props.setHovered
-        const removedClasses = props.removedClasses
         const setRemovedClasses = props.setRemovedClasses
         const graphSectionWidth = props.graphSectionWidth
         const setGraphSectionWidth = props.setGraphSectionWidth
@@ -98,7 +98,6 @@
         const updateWidth = props.updateWidth
         const showConfirmation = props.showConfirmation
         const showConfirmationPopup = props.showConfirmationPopup
-        const showActionLabel = props.showActionLabel
         const formatThousands = props.formatThousands
         const setShowConfirmation = props.setShowConfirmation
         const countType = props.countType
@@ -355,8 +354,13 @@
             setZoomedState(minimapLockedRef.current || tooClose)
         }
 
-        const GUIDE_LEVELS = new Set(['1-1'])   
+        // "guide" labels stay readable when zoomed far out: the root's children for one tree, the roots
+        // themselves when several trees are drawn side by side. A ref, so the zoom handler (which can be
+        // from an earlier render) always sees the current number of trees
+        const multiTreeRef = useRef(false)
+        multiTreeRef.current = (subspaces?.length ?? 0) > 1
         function applyLabelScale(k) {
+            const GUIDE_LEVELS = new Set(multiTreeRef.current ? ['0'] : ['1-1'])
             const LABEL_FULL = 0.5
             const LABEL_MAX_K = 4
             const LABEL_HIDE = 0.14
@@ -747,18 +751,12 @@
                     .style('margin-right','0px')
                     .on('mouseover',(e,d) => {
                         d3.select('#set-trash-'+d.name).transition(1000).style('max-width','15px').style('opacity',1).style('margin-right','4px')
-                        const el = e.currentTarget
-                        el.__hoverTimeout__ = setTimeout(() => {
-                            showActionLabel('Remove concept','enter',e)
-                        }, 1200)
+                        setHoverTitle(e.currentTarget, 'Remove concept')
                     })
                     .on("mouseout", (e,d) => {
-                        clearTimeout(e.currentTarget.__hoverTimeout__)
-                        showActionLabel('','leave',e)
                         d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')
                     })
                     .on('click',(e,d) => {
-                        showActionLabel('','leave',e)
                         const arrayToString = rootConcepts.filter(root => root !== d.name).join(",")
                         navigate(`/${arrayToString}`)
                     })
@@ -930,18 +928,12 @@
                 update.select('.set-trash')
                     .on('mouseover',(e,d) => {
                         d3.select('#set-trash-'+d.name).transition(1000).style('max-width','15px').style('opacity',1).style('margin-right','4px')
-                        const el = e.currentTarget
-                        el.__hoverTimeout__ = setTimeout(() => {
-                            showActionLabel('Remove concept','enter',e)
-                        }, 1200)
+                        setHoverTitle(e.currentTarget, 'Remove concept')
                     })
                     .on("mouseout", (e,d) => {
-                        clearTimeout(e.currentTarget.__hoverTimeout__)
-                        showActionLabel('','leave',e)
                         d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')
                     })
                     .on('click',(e,d) => {
-                        showActionLabel('','leave',e)
                         const arrayToString = rootConcepts.filter(root => root !== d.name).join(",")
                         navigate(`/${arrayToString}`)
                     })
@@ -1176,7 +1168,7 @@
                     clearTimeout(this.__hoverTimeout__)
                     this.__hoverTimeout__ = setTimeout(() => {
                         if (inclusions.includes(d.name)) setHovered([d.name])
-                        if (d.levels !== '-1') tooltipHover(d, 'enter', e)
+                        tooltipHover(d, 'enter', e)
                     }, 1000)
                 })
                 .on('mouseleave', function (e, d) {
@@ -1483,7 +1475,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -1497,22 +1489,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -1582,7 +1566,7 @@
                                 .attr('height',16)
                                 .attr("rx", 8)
                                 .attr("ry", 8)
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -1594,7 +1578,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -1715,7 +1699,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -1728,22 +1712,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -1785,7 +1761,7 @@
                             update.select('.map-drc-label-tree')
                                 .text(() => countType === 'record' || countType === 'measurement' ? ' DRC' : ' DPC')
                             update.select('.map-drc-rect')
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -1795,7 +1771,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -1852,7 +1828,7 @@
                                     // const neighborhoodLinks = links.filter(l => neighborhood.includes(l.source.name) && neighborhood.includes(l.target.name))
                                     // setZoomedNodes(neighborhoodNodes)
                                     // setZoomedLinks(neighborhoodLinks)
-                                    if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                    tooltipHover(d, "enter", e)  
                                 }, 1000)    
                             })
                             .on('mouseout', function (e,d) {
@@ -1889,7 +1865,7 @@
                                     } 
                                     else if (d.data.concept.standard_concept && inclusions.includes(d.name)) {
                                         return d.color
-                                    } else {return '#f3f3f5'}    
+                                    } else {return '#f4f4f5'}    
                                 }
                             })
                             .attr('cx', d => d.x)
@@ -2018,22 +1994,15 @@
                                 overrideNodeHover(e)
                                 hoverMappings(d,'enter')
                                 setVisible(false)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    !mapRoot.includes(d.name) ? showActionLabel('Open mappings','enter',e) : showActionLabel('Close mappings','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, !mapRoot.includes(d.name) ? 'Open mappings' : 'Close mappings')
                             })
                             .on('mouseout',(e,d) => {
                                 e.stopPropagation()
                                 hoverMappings(d,'leave')
                                 setVisible(false)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
                                 e.stopPropagation()
-                                clearTimeout(e.currentTarget.__hoverTimeout__)   // don't leave 'Open/Close mappings' behind after the redraw
-                                showActionLabel('','leave')
                                 if (mapRoot.includes(d.name)) {
                                     pendingMapZoomRef.current = null
                                     const el = document.getElementById('tree-circle-' + d.name)
@@ -2091,7 +2060,7 @@
                             .attr('height',16)
                             .attr("rx", 8)
                             .attr("ry", 8)
-                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f3f3f5')
+                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f4f4f5')
                             .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                             .attr('x', d => d.x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                             .attr('y', d => countType === 'record' || countType === 'measurement' ? cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -2102,26 +2071,23 @@
                             //     if (!rootConcepts.includes(d.name)) {
                             //         const el = e.currentTarget
                             //         el.__hoverTimeout__ = setTimeout(() => {
-                            //             showActionLabel('Select concept','enter',e)
+                            //             setHoverTitle(el, 'Select concept')
                             //         }, 1200)    
                             //     }
                             // })
                             .on('mouseover', (e, d) => {
                                 const el = e.currentTarget
-                                if (d.collapsed) {
-                                    el.__hoverTimeout__ = setTimeout(() => showActionLabel('Choose top-level concepts','enter',e), 1200)
-                                    return
-                                }
+                                setHoverTitle(el, d.collapsed ? 'Choose top-level concepts' : null)
+                                if (d.collapsed) return
                                 // same as hovering the node: highlight it and show its tooltip
                                 clearTimeout(el.__hoverTimeout__)
                                 el.__hoverTimeout__ = setTimeout(() => {
                                     setHovered([d.name])
-                                    if (d.levels !== '-1') tooltipHover(d, 'enter', e)
+                                    tooltipHover(d, 'enter', e)
                                 }, 1000)
                             })
                             .on('mouseout', (e,d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 if (!d.collapsed) {
                                     setHovered([])
                                     tooltipHover(d, 'leave', e)
@@ -2129,7 +2095,6 @@
                             })
                             .on('click', (e, d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (d.collapsed) { openTopList(e); return }
                                 if (!rootConcepts.includes(d.name)) {
                                     setVisible(false)
@@ -2138,7 +2103,6 @@
                             })
                             // .on('click', (e,d) => {
                             //     clearTimeout(e.currentTarget.__hoverTimeout__)
-                            //     showActionLabel('','leave')
                             //     if (!rootConcepts.includes(d.name)) {
                             //         setVisible(false)
                             //         showConfirmationPopup(d, 'enter', e)
@@ -2395,7 +2359,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -2409,22 +2373,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -2494,7 +2450,7 @@
                                 .attr('height',16)
                                 .attr("rx", 8)
                                 .attr("ry", 8)
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -2506,7 +2462,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -2627,7 +2583,7 @@
                                                 return t.url()  
                                             }
                                         } else {
-                                            if (mapRoot.includes(d.source.name)) return '#f3f3f5'
+                                            if (mapRoot.includes(d.source.name)) return '#f4f4f5'
                                             else return '#e6e6ea'
                                         }    
                                     }
@@ -2640,22 +2596,14 @@
                                     overrideNodeHover(e)
                                     hoverMappings(d.source,'enter')
                                     setVisible(false)
-                                    // same delayed action label as the mappings caret, only while the mappings are closed
-                                    if (!mapRoot.includes(d.source.name)) {
-                                        const el = e.currentTarget
-                                        clearTimeout(el.__hoverTimeout__)
-                                        el.__hoverTimeout__ = setTimeout(() => showActionLabel('Open mappings','enter',e), 1200)
-                                    }
+                                    // same hover title as the mappings caret, only while the mappings are closed
+                                    setHoverTitle(e.currentTarget, !mapRoot.includes(d.source.name) ? 'Open mappings' : null)
                                 })
                                 .on('mouseout',(e,d) => {
                                     hoverMappings(d.source,'leave')
                                     setVisible(false)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     if (!mapRoot.includes(d.source.name)) {
                                         pendingMapZoomRef.current = d.source.name   // zoom to the node that owns these mappings, not a same-id node elsewhere
                                         setMapRoot([...mapRoot,d.source.name])
@@ -2697,7 +2645,7 @@
                             update.select('.map-drc-label-tree')
                                 .text(() => countType === 'record' || countType === 'measurement' ? ' DRC' : ' DPC')
                             update.select('.map-drc-rect')
-                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f3f3f5')
+                                .attr('fill', d => countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts  ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts  ? 'transparent' : '#f4f4f5')
                                 .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                                 .attr('x', d => getMap(d).x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                                 .attr('y', d => countType === 'record' || countType === 'measurement' ? getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : getYPosition(d.source, 'y', cy + (genHeight[d.distance]), d) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
@@ -2707,7 +2655,7 @@
                                     const el = this
                                     el.__hoverTimeout__ = setTimeout(() => {
                                         if (inclusions.includes(d.name)) setHovered([d.name])
-                                        if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                        tooltipHover(d, "enter", e)  
                                     }, 1000)    
                                 })
                                 .on('mouseout', function (e,d) {
@@ -2758,7 +2706,7 @@
                                     // const neighborhoodLinks = links.filter(l => neighborhood.includes(l.source.name) && neighborhood.includes(l.target.name))
                                     // setZoomedNodes(neighborhoodNodes)
                                     // setZoomedLinks(neighborhoodLinks)
-                                    if (d.levels !== '-1') tooltipHover(d, "enter", e)  
+                                    tooltipHover(d, "enter", e)  
                                 }, 1000)    
                             })
                             .on('mouseout', function (e,d) {
@@ -2792,7 +2740,7 @@
                                     } 
                                     else if (d.data.concept.standard_concept && inclusions.includes(d.name)) {
                                         return d.color
-                                    } else {return '#f3f3f5'}    
+                                    } else {return '#f4f4f5'}    
                                 }
                             })
                             .attr('cx', d => d.x)
@@ -2867,22 +2815,15 @@
                                 overrideNodeHover(e)
                                 hoverMappings(d,'enter')
                                 setVisible(false)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    !mapRoot.includes(d.name) ? showActionLabel('Open mappings','enter',e) : showActionLabel('Close mappings','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, !mapRoot.includes(d.name) ? 'Open mappings' : 'Close mappings')
                             })
                             .on('mouseout',(e,d) => {
                                 e.stopPropagation()
                                 hoverMappings(d,'leave')
                                 setVisible(false)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
                                 e.stopPropagation()
-                                clearTimeout(e.currentTarget.__hoverTimeout__)   // don't leave 'Open/Close mappings' behind after the redraw
-                                showActionLabel('','leave')
                                 if (mapRoot.includes(d.name)) {
                                     pendingMapZoomRef.current = null
                                     const el = document.getElementById('tree-circle-' + d.name)
@@ -2931,27 +2872,24 @@
                         update.select('.drc-label-tree')
                             .text(() => countType === 'record' || countType === 'measurement' ? ' DRC' : ' DPC')
                         update.select('.drc-rect')
-                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f3f3f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f3f3f5')
+                            .attr('fill', d => ((d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings')) ? d.color : countType === 'record' || countType === 'measurement' ? d.descendant_record_counts === 0 || d.descendant_record_counts === d.record_counts ? 'transparent' : '#f4f4f5' : d.descendant_person_counts === 0 || d.descendant_person_counts === d.person_counts ? 'transparent' : '#f4f4f5')
                             .attr('width',d => d3.select('#drc-text-'+d.name).node().getBBox().width + 10)
                             .attr('x', d => d.x - (d3.select('#drc-text-'+d.name).node().getBBox().width + 10)/2)
                             .attr('y', d => countType === 'record' || countType === 'measurement' ? cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.record_counts)) + 7 : cy + (genHeight[d.distance]) + scaleRadius(Math.sqrt(d.person_counts)) + 7)
                         update.select('.label')
                         .on('mouseover', (e, d) => {
                                 const el = e.currentTarget
-                                if (d.collapsed) {
-                                    el.__hoverTimeout__ = setTimeout(() => showActionLabel('Choose top-level concepts','enter',e), 1200)
-                                    return
-                                }
+                                setHoverTitle(el, d.collapsed ? 'Choose top-level concepts' : null)
+                                if (d.collapsed) return
                                 // same as hovering the node: highlight it and show its tooltip
                                 clearTimeout(el.__hoverTimeout__)
                                 el.__hoverTimeout__ = setTimeout(() => {
                                     setHovered([d.name])
-                                    if (d.levels !== '-1') tooltipHover(d, 'enter', e)
+                                    tooltipHover(d, 'enter', e)
                                 }, 1000)
                             })
                             .on('mouseout', (e,d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 if (!d.collapsed) {
                                     setHovered([])
                                     tooltipHover(d, 'leave', e)
@@ -2959,7 +2897,6 @@
                             })
                             .on('click', (e, d) => {
                                 clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (d.collapsed) { openTopList(e); return }
                                 if (!rootConcepts.includes(d.name)) {
                                     setVisible(false)
@@ -2970,18 +2907,16 @@
                             //     if (!rootConcepts.includes(d.name)) {
                             //         const el = e.currentTarget
                             //         el.__hoverTimeout__ = setTimeout(() => {
-                            //             showActionLabel('Select concept','enter',e)
+                            //             setHoverTitle(el, 'Select concept')
                             //         }, 1200)    
                             //     }
                             // })
                             // .on('mouseout', (e,d) => {
                             //     clearTimeout(e.currentTarget.__hoverTimeout__)
-                            //     showActionLabel('','leave',e)
                             //     showConfirmationPopup(d,'leave')
                             // })
                             // .on('click', (e,d) => {
                             //     clearTimeout(e.currentTarget.__hoverTimeout__)
-                            //     showActionLabel('','leave')
                             //     if (!rootConcepts.includes(d.name)) {
                             //         setVisible(false)
                             //         showConfirmationPopup(d, 'enter', e)
@@ -3296,7 +3231,7 @@
                             .attr('id', d => 'mini-circle-' + d.name)
                             .attr('r', d => countType === 'record' || countType === 'measurement' ? scaleRadius(Math.sqrt(d.record_counts)) : scaleRadius(Math.sqrt(d.person_counts)))
                             .attr('stroke-width', 1.5)
-                            .attr('stroke', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? 'none' : inclusions.includes(d.name) ? d.color : '#f3f3f5')
+                            .attr('stroke', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) ? 'none' : inclusions.includes(d.name) ? d.color : '#dfdfe0')
                             .attr('fill', d => {
                                 if ((countType === 'record' && d.record_counts === 0) || (d.leaf && relationship !== 'mappings') || (countType === 'person' && d.person_counts === 0)) return 'white'
                                 else {
@@ -3306,7 +3241,7 @@
                                         return t.url()
                                     }
                                     else if (d.data.concept.standard_concept && inclusions.includes(d.name)) return d.color
-                                    else return '#f3f3f5'
+                                    else return '#f4f4f5'
                                 }
                             })
                         const miniCounts = g.append('g')
@@ -3567,19 +3502,12 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     const icons = titleRight.append('div')
@@ -3595,18 +3523,11 @@
                         .style('opacity', 1)
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     icons.append('i')
@@ -3615,19 +3536,12 @@
                         .style('transform','scaleX(-1)')
                         .style('display', d => rootConcepts.includes(d.name) ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     const titleP = titleRight.append('p')
@@ -3635,20 +3549,13 @@
                         .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                     titleP.append('span')
@@ -3893,19 +3800,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -3922,18 +3822,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -3942,19 +3835,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -3962,20 +3848,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -4150,74 +4029,46 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
@@ -4306,72 +4157,44 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     update.select('.list-eye')
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     update.select('.list-search')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     update.select('.list-title-p')
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                         .transition()
@@ -4522,19 +4345,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -4551,18 +4367,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -4571,19 +4380,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -4591,20 +4393,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -4779,74 +4574,46 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
@@ -4965,19 +4732,12 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     const icons = titleRight.append('div')
@@ -4993,18 +4753,11 @@
                         .style('opacity', 1)
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     icons.append('i')
@@ -5013,19 +4766,12 @@
                         .style('transform','scaleX(-1)')
                         .style('display', d => rootConcepts.includes(d.name) ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     const titleP = titleRight.append('p')
@@ -5033,20 +4779,13 @@
                         .style('opacity', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 1 : 0.6)
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                     titleP.append('span')
@@ -5291,19 +5030,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -5320,18 +5052,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -5340,19 +5065,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -5360,20 +5078,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -5548,74 +5259,46 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
@@ -5704,72 +5387,44 @@
                         .style('display', d => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf && d.levels !== '-1' ? 'inline-block' : 'none')
                         .on('mouseover', (e, d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Show concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Show concept')
                         }) 
                         .on('mouseout', (e,d) => {
                             d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'show'))
                         })
                     update.select('.list-eye')
                         .style('display', d => (((countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0)) && !d.leaf) || d.levels === '-1' ? 'none' : !inclusions.includes(d.name) && !d.leaf ? 'none' : 'inline-block')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Hide concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Hide concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                         })
                         .on('click',(e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             updateConcepts(getNewInclusions(d,'hide'))
                         })
                     update.select('.list-search')
                         .on('mouseover', (e, d) => {
-                            const el = e.currentTarget
-                            el.__hoverTimeout__ = setTimeout(() => {
-                                showActionLabel('Select concept','enter',e)
-                            }, 1200)
+                            setHoverTitle(e.currentTarget, 'Select concept')
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d, 'leave', e)
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             showConfirmationPopup(d, 'enter', e)
                         })
                     update.select('.list-title-p')
                         .on('mouseover', (e, d) => {
                             if (!rootConcepts.includes(d.name)) {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)    
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             }
                         })
                         .on('mouseout', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave',e)
                             showConfirmationPopup(d,'leave')
                         })
                         .on('click', (e,d) => {
-                            clearTimeout(e.currentTarget.__hoverTimeout__)
-                            showActionLabel('','leave')
                             if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                         })
                         .transition()
@@ -5920,19 +5575,12 @@
                                 .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                                 .on('mouseover', (e, d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Show concept','enter',e)
-                                    }, 1200)
+                                    setHoverTitle(e.currentTarget, 'Show concept')
                                 }) 
                                 .on('mouseout', (e,d) => {
                                     d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave',e)
                                 })
                                 .on('click',(e,d) => {
-                                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                                    showActionLabel('','leave')
                                     const newInclusions = [...inclusions,d.name]
                                    updateConcepts(newInclusions)
                                 })
@@ -5949,18 +5597,11 @@
                             .style('opacity', 1)
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                updateConcepts(newInclusions)
                             })
@@ -5969,19 +5610,12 @@
                             .attr('id', d => 'list-search-'+d.name)
                             .style('transform','scaleX(-1)')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         const mapTitleP = mapTitleRight.append('p')
@@ -5989,20 +5623,13 @@
                             .style('opacity', d => inclusions.includes(d.name) ? 1 : 0.6)
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                         mapTitleP.append('span')
@@ -6177,74 +5804,46 @@
                             .style('display', d => !inclusions.includes(d.name) && d.record_counts > 0 ? 'inline-block' : 'none')
                             .on('mouseover', (e, d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',1)
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Show concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Show concept')
                             }) 
                             .on('mouseout', (e,d) => {
                                 d3.select('#list-closed-eye-'+d.name).transition().style('opacity',0.3)
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = [...inclusions,d.name]
                                updateConcepts(newInclusions)
                             })
                         update.select('.map-list-eye')
                             .style('display', d => (countType === 'record' && d.record_counts === 0) || (countType === 'person' && d.person_counts === 0) || !inclusions.includes(d.name) ? 'none' : 'inline-block')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Hide concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Hide concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                             })
                             .on('click',(e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 const newInclusions = inclusions.filter(e => e !== d.name)
                                 updateConcepts(newInclusions)
                             })
                         update.select('.map-list-search')
                             .on('mouseover', (e, d) => {
-                                const el = e.currentTarget
-                                el.__hoverTimeout__ = setTimeout(() => {
-                                    showActionLabel('Select concept','enter',e)
-                                }, 1200)
+                                setHoverTitle(e.currentTarget, 'Select concept')
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d, 'leave', e)
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 showConfirmationPopup(d, 'enter', e)
                             })
                         update.select('.map-list-title-p')
                             .on('mouseover', (e, d) => {
                                 if (!rootConcepts.includes(d.name)) {
-                                    const el = e.currentTarget
-                                    el.__hoverTimeout__ = setTimeout(() => {
-                                        showActionLabel('Select concept','enter',e)
-                                    }, 1200)    
+                                    setHoverTitle(e.currentTarget, 'Select concept')
                                 }
                             })
                             .on('mouseout', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave',e)
                                 showConfirmationPopup(d,'leave')
                             })
                             .on('click', (e,d) => {
-                                clearTimeout(e.currentTarget.__hoverTimeout__)
-                                showActionLabel('','leave')
                                 if (!rootConcepts.includes(d.name)) showConfirmationPopup(d, 'enter', e)
                             })
                             .transition()
@@ -6518,6 +6117,18 @@
 
                 // classes
                 document.getElementById("header-classes").style.maxWidth =  document.getElementById("sidebar-filters").clientWidth - document.getElementById('levels-container').clientWidth - document.getElementById('classes-label-container').clientWidth - document.getElementById("filter-title").clientWidth - 40 + 'px'
+                // like the sex / age filters: nothing is ticked while the filter is off (['All']); clicking ticks a class
+                // (only ticked classes are shown), clicking it again unticks it, and unticking the last one turns the filter off
+                const isOn = c => !classFilter.includes('All') && classFilter.includes(c)
+                const selectClass = c => {
+                    let newFilter
+                    if (classFilter.includes('All')) newFilter = [c]
+                    else if (classFilter.includes(c)) newFilter = classFilter.filter(x => x !== c)
+                    else newFilter = [...classFilter, c]
+                    if (newFilter.length === 0) newFilter = ['All']
+                    setRemovedClasses(newFilter.includes('All') ? [] : fullClassList.filter(x => !newFilter.includes(x)))
+                    setClassFilter(newFilter)
+                }
                 d3.select('#dropdown-classes').selectAll('.class').data(fullClassList, d => d)
                     .join(enter => {
                         const container = enter.append('div')
@@ -6525,92 +6136,28 @@
                             .style('opacity', d => allClasses.includes(d) ? 1 : 0.2) 
                         container.append('div') 
                             .classed('class-check-box checkBox',true)
+                            .each(function () { d3.select(this).append('i').classed('fa-solid fa-check', true) })
                             .attr('id', d => 'check-box-'+d.replace(/\s+/g, ""))
-                            .style('background-color', d => classFilter.includes(d) || classFilter.includes('All') ? '#1d1d23' : 'transparent')
-                            .style('border', d => classFilter.includes(d) || classFilter.includes('All') ? '1px solid #1d1d23' : '1px solid #d2d2d9')
-                            .on('click', (e,d) => {
-                                let newFilter = []
-                                if (classFilter.includes('All')) {
-                                    if (allClasses.length > 1) {
-                                        newFilter = allClasses.filter(c => c !== d)
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                    } 
-                                }
-                                else if (!classFilter.includes(d)) {
-                                    newFilter = [...classFilter,d]
-                                    const newRemoved = removedClasses.filter(c => c !== d)
-                                    setRemovedClasses(newRemoved)
-                                    setClassFilter(newFilter)
-                                }
-                                else {
-                                    if (classFilter.length > 1) {
-                                        newFilter = classFilter.filter(c => c !== d)  
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                        if (newFilter.length === 0) {
-                                            d3.select('#open-classes').style('display', 'block')
-                                            d3.select('#close-classes').style('display', 'none') 
-                                            d3.select('#dropdown-classes').style('visibility','hidden')    
-                                        }    
-                                    } 
-                                }
-                            })
+                            .classed('checked', d => isOn(d))
+                            .on('click', (e,d) => selectClass(d))
                         container.append('p')
                             .classed('class-p',true)
                             .attr('id', d => 'class-'+d.replace(/\s+/g, ""))
-                            .style('font-weight', d => classFilter.includes(d) || classFilter.includes('All') ? 500 : 400)
-                            .style('color', d => classFilter.includes(d) || classFilter.includes('All') ? '#1d1d23' : '#b3b3bf')
+                            .style('font-weight', d => isOn(d) ? 500 : 400)
+                            .style('color', d => isOn(d) ? '#1d1d23' : '#565867')
                             .html(d => d)
                     },update =>{
                         update 
                             .style('opacity', d => allClasses.includes(d) ? 1 : 0.2) 
                         update.select('.class-check-box')
-                            .style('background-color', d => classFilter.includes(d) || classFilter.includes('All') ? '#1d1d23' : 'transparent')
-                            .style('border', d => classFilter.includes(d) || classFilter.includes('All') ? '1px solid #1d1d23' : '1px solid #d2d2d9')
-                            .on('click', (e,d) => {
-                                let newFilter = []
-                                if (classFilter.includes('All')) {
-                                    if (allClasses.length > 1) {
-                                        newFilter = allClasses.filter(c => c !== d)
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                    } 
-                                }
-                                else if (!classFilter.includes(d)) {
-                                    newFilter = [...classFilter,d]
-                                    const newRemoved = removedClasses.filter(c => c !== d)
-                                    setRemovedClasses(newRemoved)
-                                    setClassFilter(newFilter)
-                                }
-                                else {
-                                    if (classFilter.length > 1) {
-                                        newFilter = classFilter.filter(c => c !== d)  
-                                        let newRemoved = removedClasses
-                                        newRemoved.push(d)
-                                        setRemovedClasses(newRemoved)
-                                        setClassFilter(newFilter)
-                                        if (newFilter.length === 0) {
-                                            d3.select('#open-classes').style('display', 'block')
-                                            d3.select('#close-classes').style('display', 'none') 
-                                            d3.select('#dropdown-classes').style('visibility','hidden')    
-                                        }    
-                                    } 
-                                }
-                            })
+                            .classed('checked', d => isOn(d))
+                            .on('click', (e,d) => selectClass(d))
                         update.select('.class-p')
-                            .style('font-weight', d => classFilter.includes(d) || classFilter.includes('All') ? 500 : 400)
-                            .style('color', d => classFilter.includes(d) || classFilter.includes('All') ? '#1d1d23' : '#b3b3bf')
+                            .style('font-weight', d => isOn(d) ? 500 : 400)
+                            .style('color', d => isOn(d) ? '#1d1d23' : '#565867')
                             .html(d => d)
                     })
-                let classSelections = classFilter
-                if (fullClassList.every(c => classSelections.includes(c)) && fullClassList.length > 1) classSelections = ['All']
+                const classSelections = classFilter
                 d3.select('#header-classes').classed('dropdownHeader-flexPadding',!classSelections.includes('All') ? true : false)
                 const selections = d3.select('#class-selections')
                     .selectAll('.class-selection')
@@ -6634,12 +6181,7 @@
                 )
                 merged
                     .on('click', (e, d) => {
-                        let classes = classFilter.filter(c => c !== d) 
-                        if (classes.length === 0) classes = ['All']
-                        let newRemoved = removedClasses
-                        newRemoved.push(d)
-                        setRemovedClasses(newRemoved)
-                        setClassFilter(classes)  
+                        selectClass(d)
                     })
                 document.getElementById("header-classes").style.minWidth =  document.getElementById('dropdown-classes').clientWidth - 12 + 'px'
             }
@@ -6906,7 +6448,8 @@
                     <div className = 'flex' style = {{alignItems:'flex-start',marginBottom:4}}><div className = 'selectedText' style = {{color:'#7728ED',width:'80px',flexShrink:0}}>Exclude:</div><div>Removes this concept from the set.</div></div>
                     <div className = 'flex' style = {{alignItems:'flex-start'}}><div className = 'selectedText' style = {{color:'#7728ED',width:'80px',flexShrink:0}}>Descendants:</div><div>Includes all concepts below this one in the hierarchy. Paired with Exclude, it removes this concept and its descendants.</div></div>
                 </div>
-                <div id = "sidebar-content">
+                {/* set / list view: a column, so the set or list fills the room under the filters (see #sidebar-content.set-view / .list-view) */}
+                <div id = "sidebar-content" className = {view === 'set' ? 'set-view' : view === 'list' ? 'list-view' : ''}>
                     <div className='flex' id = "view-toggle-row">
                         <div className = 'toggle' id = "view-toggle">
                             <div className = 'mainBtn slider' id='slider-view'>''</div>
@@ -6964,9 +6507,10 @@
                             </div>
                             <div className="filterContainer" id = 'classes-container' style = {{borderRight:'none'}}>
                                 {/* <div id = 'classes-label-container' className = {`btn flex ${classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? "greyBtn" : ""}`} onMouseEnter = {()=>d3.select('#reset-classes').style('opacity',1)} onMouseLeave = {()=>d3.select('#reset-classes').style('opacity',0.3)} style = {{padding: '3px 5px 3px 5px',borderRadius: '4px'}}  */}
-                                <div id = 'classes-label-container' className = {`btn flex sidebar-filter-title ${classFilter && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 'active' : ''}`}     
+                                <div id = 'classes-label-container' className = {`btn flex sidebar-filter-title ${classFilter && !classFilter.includes('All') ? 'active' : ''}`}     
                                     onClick = {() => {
-                                            setClassFilter(fullClassList)
+                                            setClassFilter(['All'])
+                                            setRemovedClasses([])
                                             d3.select('#open-classes').style('display', 'block')
                                             d3.select('#close-classes').style('display', 'none') 
                                             d3.select('#dropdown-classes').style('visibility','hidden')
@@ -6975,7 +6519,7 @@
                                 >
                                     {/* <p className = 'filterLabel' style = {{fontWeight: classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 500 : 400, opacity: classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 1 : 0.7}}>{classFilter && fullClassList.length > 1 && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) ? 'Clear Classes' : 'Classes'}</p> */}
                                     <p className = 'filterLabel'>Class</p>
-                                    {classFilter && !(classFilter.includes('All') || fullClassList.every(c => classFilter.includes(c))) && <span className = "filter-clear" id = "reset-classes"><FontAwesomeIcon icon={faX} /></span>}    
+                                    {classFilter && !classFilter.includes('All') && <span className = "filter-clear" id = "reset-classes"><FontAwesomeIcon icon={faX} /></span>}    
                                 </div>
                                 <div className = 'dropdownContainer'>
                                     <div className = "dropdownHeader btn filterMargin" id = "header-classes" 
@@ -7069,8 +6613,9 @@
                                             return (
                                                 <div key={n.name} className="btn flex" onClick={() => toggleTop(n.name)}
                                                     style={{ padding: '6px 12px', justifyContent: 'flex-start', gap: 8, background: on ? '#f3effd' : 'white' }}>
-                                                    <div style={{ width: 10, height: 10, flexShrink: 0, borderRadius: '50%',
-                                                        border: '1px solid ' + (on ? '#1d1d23' : '#cccccc'), background: on ? '#1d1d23' : 'transparent' }} />
+                                                    <div className={`checkBox ${on ? 'checked' : ''}`} style={{ marginRight: 0 }}>
+                                                        <i className="fa-solid fa-plus" />
+                                                    </div>
                                                     <p style={{ textAlign: 'left' }}>
                                                         <span className="selectedText marginRight">{c.concept_name || c.concept_id}</span>
                                                         {c.concept_name && c.concept_code && <span className="num marginRight" style={{ fontWeight: 500 }}>{c.concept_code}</span>}

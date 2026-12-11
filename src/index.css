@@ -164,6 +164,10 @@ h4 {
   margin-top: 20px;
   margin-left: 7px; 
 }
+/* landing page: search data failed to load */
+#search-retry-btn {
+  margin-top: 16px;
+}
 #graph-loading-text {
   font-size: 14px;
   color: #7728ED;
@@ -219,6 +223,14 @@ h4 {
 .iconLg:hover {
   /* opacity: 1; */
   color: var(--text-light);
+}
+/* "Select concept" magnifying glasses (tooltip, sidebar lists, graph labels): light grey, darker on hover */
+.iconLg.fa-search {
+  font-size: 12px;           /* 1px under .iconLg (tooltip, graph labels); the list rows set their own size below */
+  transition: color .15s;
+}
+.iconLg.fa-search:hover {
+  color: var(--text);
 }
 /* open/close toggles: the "open" state (caret up) stays dark; only the "closed" caret down darkens on hover */
 .icon.fa-caret-up,
@@ -339,28 +351,34 @@ h4 {
   color: var(--text);
   user-select: text !important;
 }
-.actionLabel {
-  position: absolute;
-  background-color: #9597a6;
-  border-radius: 4px;
-  padding: 4px;
-  opacity: 0;
-  transition: 0.5s opacity;
-  pointer-events: none;
-  z-index: 800;
-  color: white;  
-}
 #confirmation-popup {
   z-index: 1000;
 }
+/* multi-select tick box (search vocabularies, Class, graph filter dropdowns): same look as the
+   Visit type category boxes. Toggle .checked on the box; it holds an <i class="fa-solid fa-check"> */
 .checkBox {
-  width: 9px;
-  height: 9px;
-  border-radius: 6px;
-  border: 1px solid #e8e8e8;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #c4c4cc;
+  background-color: transparent;
   cursor: pointer;
   flex-shrink: 0;
   margin-right: 4px;
+}
+.checkBox.checked {
+  border-color: #9597a6;
+}
+.checkBox i {
+  display: none;
+  color: var(--text);
+  font-size: 8px;
+}
+.checkBox.checked i {
+  display: block;
 }
 .highlight {
   font-weight: 500;
@@ -401,20 +419,49 @@ h4 {
   align-items: center;
   justify-content: flex-start;
 }
-/* filter titles: name when off; a white chip with the selection and a round clear button when on */
+/* filter titles: the filter's name, then (when on) a white chip with the selection and a round clear button */
 .filter-title {
   padding: 4px 8px;
   border-radius: 4px;
   margin-bottom: 4px;
   white-space: nowrap;
 }
-/* Sex / Age / Visit type: more room between the title and the chart below it */
-.filterContainerVert .filter-title {
+/* graph Sex / Age / Visit type: name + chip on one row; the name keeps its size, the chip shrinks and scrolls */
+.filter-title-row {
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
   margin-bottom: 10px;
+  min-height: 22px;            /* same height with or without the chip, so the chart below doesn't jump */
 }
-/* Visit type: stop before the (absolutely positioned) Collapse filters button; long selections scroll inside the chip */
-#source-container .filter-title {
-  max-width: calc(100% - 125px);
+.filter-title-row .filter-name {
+  flex-shrink: 0;
+  padding: 4px 8px 4px 0;
+  color: var(--text-light);
+}
+.filter-title-row.active .filter-name {
+  color: var(--text);
+  font-weight: 500;
+}
+.filter-title-row .filter-title {
+  margin-bottom: 0;
+}
+/* Sex / Age / Visit type: the title never sets the container's width (the chart does);
+   width 0 + min-width 100% fills the container without counting toward its size */
+.filter-title-slot {
+  display: flex;
+  width: 0;
+  min-width: 100%;
+}
+.filter-title-slot .filter-title {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+/* Visit type: stop before the (absolutely positioned) Collapse filters button; long selections scroll inside the chip.
+   sizeSourceTitle() in graphSection.jsx sets the exact max-width; this is only the fallback before it runs */
+#source-container .filter-title-row {
+  max-width: calc(100% - 70px);
   box-sizing: border-box;
 }
 .filter-title .filterLabel {
@@ -892,6 +939,10 @@ path.vizHoverActive {
   flex: none;
   align-items: flex-start;
 }
+/* landing page before the search data loads: nothing but App's loader (no greyed-out search) */
+#search-container.search-pending {
+  visibility: hidden;
+}
 #search-container.landing #input-container {
   width: auto;
 }
@@ -915,11 +966,49 @@ path.vizHoverActive {
 #load-viz-btn:hover {
   background-color: #5b1cc4;
 }
+/* Paste Concept Set (+ Load Visualization below it on the landing page) */
+#upload-actions {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+}
+/* landing: under Paste Concept Set, at least as wide as it, without taking room from the search */
+#search-container.landing #load-viz-btn {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: calc(100% - 1em);   /* Paste Concept Set's own width (the wrapper includes its 1em left margin) */
+  box-sizing: border-box;
+  margin-left: 0;
+}
 #pending-chips {
   position: absolute;
   top: 46px;
   left: 0;
   width: 100%;
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+/* summary + chips; 10px from Add to Set when it's there (header) */
+#pending-chips-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#pending-chips-main:not(:last-child) {
+  margin-right: 10px;
+}
+#pending-chips #load-viz-btn {
+  margin-left: 0;
+}
+/* header search over a loaded visualization: the chips sit on a slightly transparent white panel, the full width
+   of the search, rounded like the results below (the results move down with its height, via chipsHeight) */
+#search-container:not(.landing) #pending-chips {
+  box-sizing: border-box;
+  padding: 8px;
+  background-color: rgba(255, 255, 255, 0.85);
+  border-radius: 8px;
 }
 #pending-summary {
   display: flex;
@@ -1166,17 +1255,21 @@ textarea:focus {
 .search-action-btn.active {
   font-weight: 500;
 }
-#upload-btn {
-  flex: 0 0 auto;
+/* purple action button (Paste Concept Set, Confirm): white with purple text, fills purple on hover.
+   Use with .mainBtn .highlight */
+.accentBtn {
   white-space: nowrap;
   background-color: white;
   font-size: 12px;
-  margin-left: 1em;
-  /* height: 30px; */
 }
-#upload-btn:hover {
+.accentBtn:hover {
   color: white;
   background-color: #7728ED;
+}
+#upload-btn {
+  flex: 0 0 auto;
+  margin-left: 1em;
+  /* height: 30px; */
 }
 #suggestions-container {
   display: flex;
@@ -1453,7 +1546,8 @@ textarea:focus {
 #view-toggle,
 #relationship-toggle,
 #counts-toggle,
-#order-toggle {
+#order-toggle,
+#split-toggle {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;    /* every tab as wide as the widest */
@@ -1465,7 +1559,8 @@ textarea:focus {
 #view-toggle .toggle-itm,
 #relationship-toggle .toggle-itm,
 #counts-toggle .toggle-itm,
-#order-toggle .toggle-itm {
+#order-toggle .toggle-itm,
+#split-toggle .toggle-itm {
   width: auto;
   padding: 7px 14px;
   line-height: 14px;
@@ -1474,7 +1569,8 @@ textarea:focus {
 #slider-view,
 #slider-relationship,
 #slider-counts,
-#slider-order {
+#slider-order,
+#slider-split {
   top: 4px;
   bottom: 4px;
   left: 4px;
@@ -1564,6 +1660,7 @@ textarea:focus {
   gap: 16px;
   padding: 12px 1em;
   background-color: var(--strip);
+  border-top: 1px solid var(--line);      /* same rule as under the graph's time range */
   border-bottom: 1px solid var(--line);
 }
 #set-total-label {
@@ -1583,6 +1680,60 @@ textarea:focus {
 }
 #set-items {
   order: 1;
+}
+/* set view: the set takes exactly the room under the toggle row and filters; inside it the header and the
+   total keep their size and only the concept list scrolls, so the total stays in view under a long list */
+#sidebar-content.set-view,
+#sidebar-content.list-view {
+  display: flex;
+  flex-direction: column;
+}
+#sidebar-content.set-view > #view-toggle-row,
+#sidebar-content.set-view > .selectionsContainer,
+#sidebar-content.list-view > #view-toggle-row,
+#sidebar-content.list-view > .selectionsContainer {
+  flex-shrink: 0;
+}
+/* list view: the list takes exactly the room under the toggle row and filters and scrolls inside it
+   (was a fixed 85% of the sidebar: a gap at the bottom on tall windows, the last rows out of reach on short ones) */
+#sidebar-content.list-view > #list-container {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  overflow-y: auto;
+}
+#sidebar-content.set-view > #set-container {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  overflow: hidden;
+}
+#set-header,
+#set-total {
+  flex-shrink: 0;
+}
+#set-items {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+/* set rows: the concept card takes the room the Expression and count columns leave, so every card is the
+   same width (a long name wraps inside it instead of squeezing the columns) */
+.set-concept {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.set-concept .set-card {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.set-expression-container,
+.set-counts {
+  flex-shrink: 0;
+}
+/* the total's top border takes the place of the last row's bottom border (no doubled line under a short list) */
+#set-items .set-item:last-child {
+  border-bottom: none;
 }
 .set-item {
   display: flex;
@@ -1630,6 +1781,35 @@ textarea:focus {
   top: 0;
   margin-bottom: 0;
 }
+/* disabled controls in the record counts row (Split by options not built yet, Magnitude rows, Total Descendant Counts) */
+.split-switch-container.disabled,
+.rootline-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+#split-toggle .toggle-itm.disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#split-toggle .toggle-itm.disabled:hover {
+  font-weight: 400 !important;
+  color: var(--text-light) !important;
+}
+/* header strip above each record counts chart: magnitude chip + axis range and concept count */
+.strip-chip.level-0 { fill: var(--darkpurple); }
+.strip-chip.level-1 { fill: var(--mediumpurple); }
+.strip-chip.level-2 { fill: var(--purple); }
+.strip-chip.level-3 { fill: var(--lightpurple); }
+.strip-chip-text {
+  font-size: 9.5px;
+  font-weight: 500;
+  fill: white;
+}
+.strip-chip-text.level-3 { fill: var(--darkpurple); }
+.strip-info {
+  font-size: 9.5px;
+  fill: #7c7e8f;
+}
 .panel-label {
   font-size: 10px;
   font-weight: 500;
@@ -1654,16 +1834,19 @@ textarea:focus {
   font-weight: 500;
 }
 /* Order by: a compact version of the shared toggle (smaller text, 26px track) */
-#order-toggle {
+#order-toggle,
+#split-toggle {
   padding: 3px;
   font-size: 10px;
   border-radius: 6px;
 }
-#order-toggle .toggle-itm {
+#order-toggle .toggle-itm,
+#split-toggle .toggle-itm {
   padding: 4px 10px;
   line-height: 12px;
 }
-#slider-order {
+#slider-order,
+#slider-split {
   top: 3px;
   bottom: 3px;
   border-radius: 4px;
@@ -1765,8 +1948,13 @@ textarea:focus {
   width: 13px;
   margin-bottom: 1px;
 }
-.list-search,.map-list-search {
-  font-size: 12px;
+/* list / mapping rows: eye → magnifying glass spacing, 1px tighter than .marginRight's 4px */
+.list-eye,.list-closed-eye,.map-list-eye,.map-list-closed-eye {
+  margin-right: 3px;
+}
+/* sidebar list / mapping rows: 1px under the other magnifying glasses (the two classes beat .iconLg.fa-search) */
+.iconLg.list-search,.iconLg.map-list-search {
+  font-size: 11px;
 }
 /* graph annotation markers: slightly faded at rest, fully solid while the ruler is on their year */
 #graph .annotation-icon svg {
@@ -1858,10 +2046,13 @@ textarea:focus {
   margin-bottom: 6px;
   border-left: 1px dashed #1d1d23;
 }
-/* closed mappings list (hide-after): no margins, so a concept with mappings has no gap below it */
+/* closed mappings list (hide-after): no margins, so a concept with mappings has no gap below it, and clipped,
+   so its hidden rows don't spill out below the concept and stretch the list's scroll area (the extra scroll
+   past the end of the list). Open lists aren't clipped, so the mapping cards keep their shadows */
 .mappings-container.hide-after {
   margin-top: 0 !important;
   margin-bottom: 0 !important;
+  overflow: hidden;
 }
 .mappings-container.is-hovered {
   border-left: 1px dashed #1d1d2320 !important;
@@ -1958,7 +2149,7 @@ textarea:focus {
   padding-top: 4px;
 }
 #tooltip-eye-closed,#tooltip-eye-opened {
-  margin-right: 6px;
+  margin-right: 5px;         /* eye → magnifying glass */
 }
 
 
@@ -2040,6 +2231,10 @@ input:checked + .rootline-slider::before {
 #rootline-container {
   justify-content: space-between;
   margin-bottom: 24px;   /* #graph-container aligns to the bottom, so a larger margin lifts this row up and away from the graph */
+}
+/* card views (Split by hierarchy / concept): the annotation icons sit inside the cards, so no room is kept above */
+#rootline-container.compact {
+  margin-bottom: 8px;
 }
 #rootline-icon {
   width: 18px;
@@ -2924,4 +3119,174 @@ input:checked + .rootline-slider::before {
 @media (prefers-reduced-motion: reduce) {
   #agent-cursor, #agent-caption { transition-duration: 0ms !important; }
   #agent-cursor.agent-click { animation: none; }
+}
+
+/* SMALL MULTIPLES (record counts: Split by hierarchy / concept) */
+#graph-multiples {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.mult-row {
+  display: grid;
+  align-items: start;
+}
+.mult-rail {
+  position: relative;
+  align-self: stretch;
+}
+.mult-rail-axis {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+}
+.mult-chip {
+  position: absolute;
+  top: 6px;
+  left: 0;
+  z-index: 1;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 12px;
+  white-space: nowrap;
+  color: white;
+}
+.mult-chip.level-0 { background-color: var(--darkpurple); }
+.mult-chip.level-1 { background-color: var(--mediumpurple); }
+.mult-chip.level-2 { background-color: var(--purple); }
+.mult-chip.level-3 { background-color: var(--lightpurple); color: var(--darkpurple); }
+.graph-card {
+  box-sizing: border-box;
+  background-color: white;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.graph-card-header {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px;
+}
+.graph-card-title {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.graph-card-name {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--mediumpurple);
+}
+.graph-card-code {
+  margin-left: 5px;
+  font-size: 9.5px;
+  color: #7c7e8f;
+}
+.graph-card-count {
+  margin: 0;
+  flex-shrink: 0;
+  font-size: 9.5px;
+  color: #7c7e8f;
+}
+.graph-card-svg {
+  display: block;
+  overflow: visible;
+}
+.card-zoom {
+  opacity: 0.2;
+}
+
+/* concept view: hierarchy columns x bands; scrolls both ways with the rail (left) and column headers (top) sticky */
+#graph-multiples.concept-grid {
+  overflow: auto;
+}
+.cg-inner {
+  position: relative;
+}
+.cg-header-row {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: flex-end;
+  background-color: white;
+}
+.cg-corner {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  flex-shrink: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: flex-end;
+  background-color: white;
+}
+.cg-corner p {
+  margin: 0 0 6px 8px;
+  font-size: 9.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-light);
+}
+.cg-col-header {
+  flex-shrink: 0;
+  box-sizing: border-box;
+  padding: 0 2px 6px 2px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+.cg-band {
+  display: flex;
+  border-radius: 8px;
+  background-color: #f7f7f9;
+}
+.cg-rail {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  flex-shrink: 0;
+  background-color: white;
+}
+.cg-cell {
+  display: grid;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  align-content: start;
+  position: relative;
+}
+/* divider between hierarchy columns, centred in the column gap */
+.cg-cell.divided::before,
+.cg-col-header.divided::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * 16px - 0.5px);   /* half of CONCEPT_COL_GAP */
+  border-left: 1px solid var(--line);
+}
+.cg-col-header.divided {
+  position: relative;
+}
+.cg-card .graph-card-name {
+  font-size: 9.5px;
+}
+.cg-card .graph-card-code {
+  font-size: 8.5px;
+}
+.cg-card .graph-card-header {
+  padding: 0 8px;
+}
+.cg-card {
+  border-radius: 6px;
+}
+.cg-card.root {
+  border-color: #7728ED;           /* the purple of the root concept outlines in the concept set */
+  box-shadow: 0 0 0 0.5px #7728ED;
 }

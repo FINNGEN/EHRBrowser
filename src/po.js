@@ -745,11 +745,11 @@ const po = {//edges need to be unique
                 updateEdges()
                 updateNodes()
                 
-                f(...args)
+                f(e,...args)
             })
-        //     .on('end',function(){
-        //     d3.select(this.parentElement).select(".ring").attr("stroke-width","0.1")
-        // })
+            .on("end", function(e) {         
+                f(e,...args)
+            });
 
         const r = (d) => poset.featureOf(d,"pAlpha")*ringR
         const lowerBoundsG = []

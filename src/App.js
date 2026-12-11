@@ -4,6 +4,7 @@ import '@fortawesome/fontawesome-free/css/all.min.css';
 import CryptoJS from "crypto-js";
 import Header from './components/header'
 import Visualization from './components/visualization'
+import LoadingSpinner from './components/loadingSpinner'
 import { faX } from '@fortawesome/free-solid-svg-icons'
 import * as d3 from "d3";
 import po from './po.js';
@@ -41,6 +42,8 @@ function App() {
   const [extent,setExtent] = useState()
   const [mapRoot,setMapRoot] = useState([])
   const [conceptList, setConceptList] = useState([])
+  const [searchError, setSearchError] = useState(false)   // the search data request failed (or came back empty)
+  const searchLoading = !root && conceptList.length === 0 && !searchError   // landing page waiting for the search data
   const [nodes, setNodes] = useState([])
   const [links, setLinks] = useState([])
   const [zoomedNodes, setZoomedNodes] = useState([])
@@ -1326,9 +1329,19 @@ function App() {
       .then(data=>{
         setApiInfo(data)
       })
+    loadSearchData()
+  }, [])
+
+  // search data (concept list + index); on failure the landing page shows an error with a retry button
+  function loadSearchData() {
+    setSearchError(false)
     fetch(`${API_BASE_URL}/getListOfConcepts`)
-      .then(res=> res.json())
+      .then(res => {
+        if (!res.ok) throw new Error(`getListOfConcepts: ${res.status}`)
+        return res.json()
+      })
       .then(data=>{
+        if (!Array.isArray(data) || data.length === 0) throw new Error('getListOfConcepts: no concepts')
         console.log('search data',data)
         const vocabList = [
           ...new Set(
@@ -1349,7 +1362,11 @@ function App() {
         setSearchIndex(index)
         setAllVocabularies(vocabList)
       })
-  }, [])
+      .catch(err => {
+        console.error('search data failed to load', err)
+        setSearchError(true)
+      })
+  }
 
   // on root load
   useEffect(()=>{
@@ -1803,9 +1820,14 @@ function App() {
         isMeasurement = {isMeasurement}
         missingConcepts = {missingConcepts}
       />
-      {(!conceptList || loading || initialPrune) && <div className = "loading" style={{ fontSize: '20px' }}>
-        <div id = "loading-animation" class="lds-grid" style = {{visibility: 'visible'}}><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div><div></div></div>
-        <p id = "loading-text">{!conceptList ? 'Loading search' : 'Loading visualization'}</p>
+      {/* landing page: only the loader until the search data is in (the header keeps the search hidden meanwhile) */}
+      {(searchLoading || loading || initialPrune) && <div className = "loading" style={{ fontSize: '20px' }}>
+        {/* the white overlay covers the page at once; the spinner and text only appear after LOADER_DELAY */}
+        <LoadingSpinner textId = "loading-text" text = {searchLoading ? 'Search loading' : 'Loading visualization'} />
+      </div>}
+      {!root && searchError && <div className = "loading" id = "search-error">
+        <p id = "loading-text">Search could not be loaded</p>
+        <button className = "btn mainBtn highlight accentBtn" id = "search-retry-btn" onClick = {loadSearchData}>Try again</button>
       </div>}
       <div style = {{display: 'none'}} id = "error-message">Concept not found</div>
       {root && missingConcepts.length > 0 && (() => {

@@ -12,6 +12,7 @@ import openedEyeWhite from '../img/opened-eye-white.svg'
 import closedEye from '../img/closed-eye.svg'
 import * as d3 from "d3";
 import po from '../po.js';
+import { setHoverTitle } from '../hoverTitle'
 
 function Visualization (props) {
     const navigate = useNavigate()
@@ -211,9 +212,67 @@ function Visualization (props) {
     }
     function tooltipHover(d, mode, event = null) {
         let concept_info = d.data.concept
+        // parent level (-1): no counts or eye; a parent with only a concept_id gets just the search button and its id
+        const isParent = d.levels === '-1'
+        const simple = isParent && !concept_info?.concept_name
         if (mode === "enter") {
             clearHideTimer()
             setVisible(true)
+            
+            d3.select('#tooltip-search')
+                .style('display', () => rootConcepts.includes(d.name) ? 'none' : 'inline-block') 
+                .on('mouseover', (e,i) => {
+                    setHoverTitle(e.currentTarget, 'Select concept')
+                })
+                .on('mouseout', (e,i) => {
+                })
+                .on('click', (e,i) => {
+                    showConfirmationPopup(d, 'enter', e)
+                })
+            d3.select('#tooltip-eye-closed')
+                .style('display', () => !isParent && !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf ? 'inline-block' : 'none')
+                .on('mouseover', (e,i) => {
+                    setHoverTitle(e.currentTarget, 'Show concept')
+                }) 
+                .on('mouseout', (e,i) => {
+                })
+                .on('click', () => {
+                    updateConcepts(getNewInclusions(d,'show'))
+                    setVisible(false)
+                })     
+            d3.select('#tooltip-eye-opened')
+                .style('display', () => !isParent && (inclusions.includes(d.name) || d.leaf) ? 'inline-block' : 'none')
+                .on('mouseover', (e,i) => {
+                    setHoverTitle(e.currentTarget, 'Hide concept')
+                }) 
+                .on('mouseout', (e,i) => {
+                })
+                .on('click', () => {
+                    updateConcepts(getNewInclusions(d,'hide'))
+                    setVisible(false)
+                }) 
+            
+            d3.select('#tooltip-counts-container').style('display', isParent ? 'none' : 'flex')
+            d3.select('#tooltip-title').style('display', simple ? 'none' : null)
+            d3.selectAll('#tooltip .tooltip-detail').style('display', simple ? 'none' : null)
+            d3.select('#tooltip-id-col').style('margin-right', simple ? '0px' : '20px')
+            d3.select('#tooltip-counts').style('opacity', () => d.leaf ? 0.2 : 1)
+            d3.select('#tooltip-desc-counts').style('opacity', () => d.leaf ? 1 : 0.2)
+            d3.select('#tooltip-counts-num').html(countType === 'record' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
+            d3.select('#tooltip-counts-label').html(() => countType === 'record' ? ' RC' : ' PC')
+            d3.select('#tooltip-desc-counts-num').html(countType === 'record' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
+            d3.select('#tooltip-desc-counts-label').html(() => countType === 'record' ? ' DRC' : ' DPC')
+            
+            d3.select("#tooltip-id").html(d.name)
+            if (!simple) {
+                d3.select("#tooltip-title").html(concept_info.concept_name)
+                d3.select("#tooltip-code").html(concept_info.concept_code)
+                d3.select("#tooltip-type").html(concept_info.standard_concept ? "Standard" : "Non Standard")
+                d3.select("#tooltip-vocabulary").html(concept_info.vocabulary_id)
+                d3.select("#tooltip-domain").html(concept_info.domain_id)
+                d3.select("#tooltip-class").html(concept_info.concept_class_id)
+            }
+            // position last, so the size used is the one for this concept's content
             d3.select("#tooltip")
                 .style('left', function() {
                     const gap = 5
@@ -227,72 +286,6 @@ function Visualization (props) {
                     if (event.y + h > window.innerHeight) return (event.y - h - gap + 'px')  
                     else return (event.y + gap + 'px')
                 })
-            
-            d3.select('#tooltip-search')
-                .style('display', () => rootConcepts.includes(d.name) ? 'none' : 'inline-block') 
-                .on('mouseover', (e,i) => {
-                    const el = e.currentTarget
-                    el.__hoverTimeout__ = setTimeout(() => {
-                        showActionLabel('Select concept','enter',e)
-                    }, 1200)
-                })
-                .on('mouseout', (e,i) => {
-                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                    showActionLabel('','leave',e)
-                })
-                .on('click', (e,i) => {
-                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                    showActionLabel('','leave')
-                    showConfirmationPopup(d, 'enter', e)
-                })
-            d3.select('#tooltip-eye-closed')
-                .style('display', () => !inclusions.includes(d.name) && (d.record_counts !== 0 || isLeaf(d)) && !d.leaf ? 'inline-block' : 'none')
-                .on('mouseover', (e,i) => {
-                    const el = e.currentTarget
-                    el.__hoverTimeout__ = setTimeout(() => {
-                        showActionLabel('Show concept','enter',e)
-                    }, 1200)
-                }) 
-                .on('mouseout', (e,i) => {
-                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                    showActionLabel('','leave',e)
-                })
-                .on('click', () => {
-                    updateConcepts(getNewInclusions(d,'show'))
-                    setVisible(false)
-                })     
-            d3.select('#tooltip-eye-opened')
-                .style('display', () => inclusions.includes(d.name) || d.leaf ? 'inline-block' : 'none')
-                .on('mouseover', (e,i) => {
-                    const el = e.currentTarget
-                    el.__hoverTimeout__ = setTimeout(() => {
-                        showActionLabel('Hide concept','enter',e)
-                    }, 1200)
-                }) 
-                .on('mouseout', (e,i) => {
-                    clearTimeout(e.currentTarget.__hoverTimeout__)
-                    showActionLabel('','leave',e)
-                })
-                .on('click', () => {
-                    updateConcepts(getNewInclusions(d,'hide'))
-                    setVisible(false)
-                }) 
-            
-            d3.select('#tooltip-counts').style('opacity', () => d.leaf ? 0.2 : 1)
-            d3.select('#tooltip-desc-counts').style('opacity', () => d.leaf ? 1 : 0.2)
-            d3.select('#tooltip-counts-num').html(countType === 'record' ? formatThousands(d.record_counts) : formatThousands(d.person_counts))
-            d3.select('#tooltip-counts-label').html(() => countType === 'record' ? ' RC' : ' PC')
-            d3.select('#tooltip-desc-counts-num').html(countType === 'record' ? formatThousands(d.descendant_record_counts) : formatThousands(d.descendant_person_counts))
-            d3.select('#tooltip-desc-counts-label').html(() => countType === 'record' ? ' DRC' : ' DPC')
-            
-            d3.select("#tooltip-title").html(concept_info.concept_name)
-
-            d3.select("#tooltip-id").html(d.name)
-            d3.select("#tooltip-code").html(concept_info.concept_code)
-            d3.select("#tooltip-type").html(concept_info.standard_concept ? "Standard" : "Non Standard")
-            d3.select("#tooltip-vocabulary").html(concept_info.vocabulary_id)
-            d3.select("#tooltip-domain").html(concept_info.domain_id)
-            d3.select("#tooltip-class").html(concept_info.concept_class_id)
         } else scheduleHide()
     }
 
@@ -321,29 +314,11 @@ function Visualization (props) {
                     if (event.y - h < 0) return (event.y + 10 + 'px')  
                     else return (event.y + 'px')
                 })
-            if (!d.data) d3.select('#confirmation-name').html(nodes.find(n => n.name === d).data.concept.concept_name)
-            else d3.select('#confirmation-name').html(d.data.concept.concept_name)
+            const concept = !d.data ? nodes.find(n => n.name === d)?.data.concept : d.data.concept
+            d3.select('#confirmation-name').html(concept?.concept_name ?? (d.name ?? d))
         } 
     }
 
-    function showActionLabel(label,mode,event) {
-        if (mode === 'enter') {
-            d3.select('#action-label')
-                .html(label)
-                .style('left', function() {
-                    const w = document.getElementById('action-label').clientWidth
-                    if (event.x + w > window.innerWidth) return (event.x - w - 5 + 'px')
-                    else return (event.x + 2 + 'px')    
-                })
-                .style('top', function() {
-                    const h = 22
-                    if (event.y - h < 0) return (event.y + 10 + 'px')    
-                    else return (event.y - h + 'px')
-                })
-                .transition().style('opacity',1)
-        }
-        else d3.select('#action-label').transition().style('opacity',0)
-    }
 
     function formatThousands(num) {
         return Number(num).toLocaleString('de-DE')
@@ -407,7 +382,7 @@ function Visualization (props) {
                         <img className = "icon eye" style = {{opacity:1}} id = "tooltip-eye-opened" src={openedEye} alt="hide concept"/>
                         <FontAwesomeIcon className = 'fa fa-search iconLg' id = "tooltip-search" icon={faSearch} alt = "select-concept" />   
                     </div>
-                    <div className = 'flex'>
+                    <div className = 'flex' id = "tooltip-counts-container">
                         <p className = 'marginRight' id = "tooltip-counts"><span id = "tooltip-counts-num" className='num'></span><span id = 'tooltip-counts-label'></span></p>
                         <p className = 'marginRight' style = {{opacity:0.2}}>|</p>
                         <p id = "tooltip-desc-counts"><span id = "tooltip-desc-counts-num" className='num'></span><span id = 'tooltip-desc-counts-label'></span></p>  
@@ -415,25 +390,24 @@ function Visualization (props) {
                 </div>
                 <div className = "selectedText" id = "tooltip-title"></div>
                 <div id = 'tooltip-info-container'>
-                    <div className='info-col' style = {{marginRight:20}}>
+                    <div className='info-col' id = "tooltip-id-col" style = {{marginRight:20}}>
                         <p className = "selectedText infoRow">Id:<span id = "tooltip-id" className='infoContent num'></span></p>
-                        <p className = "selectedText infoRow">Code:<span id = "tooltip-code" className='infoContent num'></span></p>
-                        <p className = "selectedText infoRow">Type:<span id = "tooltip-type" className='infoContent'></span></p>
+                        <p className = "selectedText infoRow tooltip-detail">Code:<span id = "tooltip-code" className='infoContent num'></span></p>
+                        <p className = "selectedText infoRow tooltip-detail">Type:<span id = "tooltip-type" className='infoContent'></span></p>
                     </div>
-                    <div className='info-col'>
+                    <div className='info-col tooltip-detail'>
                         <p className = "selectedText infoRow">Vocabulary:<span id = "tooltip-vocabulary" className='infoContent'></span></p>
                         <p className = "selectedText infoRow">Domain:<span id = "tooltip-domain" className='infoContent'></span></p>
                         <p className = "selectedText infoRow">Class:<span id = "tooltip-class" className='infoContent'></span></p>    
                     </div>
                 </div>
             </div>  
-            <div className = 'actionLabel dropShadow' id = "action-label"></div> 
             <div id = "confirmation-popup" className = 'toolTip dropShadow' style = {{opacity: showConfirmation ? 1 : 0, pointerEvents: showConfirmation ? 'all' : 'none'}} 
                 onMouseEnter={() => {clearTimeout(popupTimeout.current)}}
                 onMouseLeave={() => {setShowConfirmation(false)}}
             >
                 <div style = {{paddingBottom:6}}>Select<span className='selectedText' id = "confirmation-name" style = {{marginLeft:4}}></span></div>
-                <div className = 'btn greyBtn' id = "confirmation-btn">Confirm</div>  
+                <div className = 'btn mainBtn highlight accentBtn' id = "confirmation-btn">Confirm</div>  
             </div> 
             <SideBar
                 rootConcepts = {rootConcepts} 
@@ -497,7 +471,6 @@ function Visualization (props) {
                 updateWidth = {updateWidth}
                 showConfirmation = {showConfirmation}
                 showConfirmationPopup = {showConfirmationPopup}
-                showActionLabel = {showActionLabel}
                 formatThousands = {formatThousands}
                 setShowConfirmation = {setShowConfirmation}
                 countType = {countType}
@@ -557,7 +530,6 @@ function Visualization (props) {
                 setCountType = {setCountType}
                 moveSlider = {moveSlider}
                 showConfirmationPopup = {showConfirmationPopup}
-                showActionLabel = {showActionLabel}
                 fullTree = {fullTree}
                 personData = {personData}
                 // upsetData = {upsetData}

@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useLayoutEffect, useMemo, useState} from 'react';
 import { useNavigate } from 'react-router-dom';
 import finngen from '../img/finnGen_logo_full.svg'
-import finngenMark from '../img/finnGen_logo.svg'
+// import finngenMark from '../img/finnGen_logo.svg'   // landing logo, commented out below
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faSearch } from '@fortawesome/free-solid-svg-icons'
 import { faFilter } from '@fortawesome/free-solid-svg-icons'
@@ -79,6 +79,9 @@ function Header (props) {
     }
     // staged chips are cleared whenever the set changes (loading it, or going back to the landing page)
     useEffect(() => { setPendingConcepts([]) }, [root])
+    // a new page (e.g. Clear set → landing) starts with the magnifying glass at rest: light purple, not the
+    // "clicked into" full colour left over from the click that navigated here (Clear set is inside the search bar)
+    useEffect(() => { d3.select('#searchBtn').style('opacity', null) }, [root])
     // the search is always open on the landing page
     useEffect(() => { if (landing) setExpandedSearch(true) }, [landing])
     // push the results dropdown below the chips
@@ -403,8 +406,8 @@ function Header (props) {
                     .style("height",'24px')
                 container.append('div') 
                     .classed('vocab-check-box checkBox flex',true)
-                    .style('background-color',d => searchFilter.includes(d) ? '#1d1d23' : 'transparent')
-                    .style('border', d => searchFilter.includes(d) ? '1px solid #1d1d23' : '1px solid #cccccc')
+                    .each(function () { d3.select(this).append('i').classed('fa-solid fa-check', true) })
+                    .classed('checked', d => searchFilter.includes(d))
                     .on('click', (e,d) => {
                         if (!searchFilter.includes(d)) setSearchFilter(prev => [...prev, d])
                         else {
@@ -420,8 +423,7 @@ function Header (props) {
                     .html(d => d)
             },update =>{
                 update.select('.vocab-check-box')
-                    .style('background-color',d => searchFilter.includes(d) ? '#1d1d23' : 'transparent')
-                    .style('border', d => searchFilter.includes(d) ? '1px solid #1d1d23' : '1px solid #cccccc')
+                    .classed('checked', d => searchFilter.includes(d))
                     .on('click', (e,d) => {
                         if (!searchFilter.includes(d)) setSearchFilter(prev => [...prev, d])
                         else {
@@ -492,8 +494,9 @@ function Header (props) {
                 })
                 return
             }
-            // Add to Set and the in-bar actions (clear search, Filter, Clear set) take their width from the text box
-            const extraWidth = ['load-viz-btn', 'search-actions'].reduce((sum, id) => {
+            // the in-bar actions (clear search, Filter, Clear set) take their width from the text box
+            // (Add to Set / Load Visualization sit with the chips / under Paste Concept Set, so they take nothing)
+            const extraWidth = ['search-actions'].reduce((sum, id) => {
                 const el = document.getElementById(id)
                 return el ? sum + el.offsetWidth + parseFloat(getComputedStyle(el).marginLeft) : sum
             }, 0)
@@ -546,9 +549,10 @@ function Header (props) {
         <div id = "header">
             <div id = 'header-title'><img id = 'finnGen-logo' src={finngen} alt="FinnGen logo" title = "Start over" role = "link" onClick = {() => navigate('/')}/></div>
             
-            <div id = 'search-container' className = {landing ? 'landing' : ''}>
-                {landing && <img id = 'landing-logo' src={finngenMark} alt="FinnGen logo"/>}
-                <div className = {`${!expandedSearch ? "searchAsBtn" : ""} ${!expandedSearch && root ? "has-set" : ""} ${conceptList.length > 0 ? "search-ready" : ""}`} id = "input-container" onClick = {() => {if(!expandedSearch) setExpandedSearch(true)}} style = {{opacity: conceptList.length > 0 || root ? 1 : 0.3, pointerEvents: conceptList.length > 0 ? 'all' : 'none', transition: '0.5s opacity'}}>
+            {/* landing: the search and Paste Concept Set stay hidden (still mounted, the refs need them) until the search data loads; App shows the loader meanwhile */}
+            <div id = 'search-container' className = {`${landing ? 'landing' : ''} ${landing && conceptList.length === 0 ? 'search-pending' : ''}`}>
+                {/* {landing && <img id = 'landing-logo' src={finngenMark} alt="FinnGen logo"/>} */}
+                <div className = {`${!expandedSearch ? "searchAsBtn" : ""} ${!expandedSearch && root ? "has-set" : ""} ${conceptList.length > 0 ? "search-ready" : ""}`} id = "input-container" onClick = {() => {if(!expandedSearch) setExpandedSearch(true)}} style = {{pointerEvents: conceptList.length > 0 ? 'all' : 'none'}}>
                     <textarea
                         ref={inputRef}
                         id="searchConcept"
@@ -574,7 +578,9 @@ function Header (props) {
 
                     {/* <div class = "scroll-container" id = "search-root-container" style = {{display: refresh && !loading ? 'flex' : 'none'}}></div> */}
                     
+                    {/* header: the chips and Add to Set share a row, so staging a concept doesn't narrow the search */}
                     {showStaging && <div id = "pending-chips" ref = {chipsRef}>
+                        <div id = "pending-chips-main">
                         {pendingConcepts.length > 1 && <div id = "pending-summary">
                             <span>{pendingConcepts.length} added</span>
                             {/* <span className = "pending-summary-dot">·</span> */}
@@ -590,6 +596,8 @@ function Header (props) {
                             </div>
                         ))}
                         </div>
+                        </div>
+                        {!landing && <button className = "btn mainBtn" id = "load-viz-btn" onClick = {loadPending}>Add to Set</button>}
                     </div>}
 
                     <div className="dropdown-content dropShadow" id = "suggestions-container" style = {{top: 45 + chipsHeight}}>
@@ -626,8 +634,12 @@ function Header (props) {
                         </>}
                     </div>
                 </div>   
-                {showStaging && <button className = "btn mainBtn" id = "load-viz-btn" onClick = {loadPending}>{landing ? 'Load Visualization' : 'Add to Set'}</button>}
-                <button className = "btn mainBtn highlight" id = "upload-btn" onClick={()=>d3.select('#json-overlay').style('display','flex')}>Paste Concept Set</button>
+                {/* landing: Load Visualization hangs below Paste Concept Set, out of the row, so selecting a concept
+                    doesn't narrow the search bar and results (in the header, Add to Set sits with the chips) */}
+                <div id = "upload-actions">
+                    <button className = "btn mainBtn highlight accentBtn" id = "upload-btn" onClick={()=>d3.select('#json-overlay').style('display','flex')}>Paste Concept Set</button>
+                    {showStaging && landing && <button className = "btn mainBtn" id = "load-viz-btn" onClick = {loadPending}>Load Visualization</button>}
+                </div>
                 <div className = "dropShadow" id = "search-filter-container" style = {{display:showFilter ? 'flex' : 'none', flexDirection:'column',alignItems:'flex-start',justifyContent:'center',zIndex:3000}}>
                     <div style = {{width:'100%',display:'flex',alignItems:'center',justifyContent:'space-between'}}>
                         <h1 style = {{marginRight:10,fontWeight:400,paddingBottom:5}}>Vocabulary Filter</h1>
