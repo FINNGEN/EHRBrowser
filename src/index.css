@@ -354,6 +354,15 @@ h4 {
 #confirmation-popup {
   z-index: 1000;
 }
+/* upset set bars: the concept's name on its own line, cut with '…' when long */
+#upset-concept {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-bottom: 2px;
+  color: var(--text-light);
+}
 /* multi-select tick box (search vocabularies, Class, graph filter dropdowns): same look as the
    Visit type category boxes. Toggle .checked on the box; it holds an <i class="fa-solid fa-check"> */
 .checkBox {
@@ -379,6 +388,11 @@ h4 {
 }
 .checkBox.checked i {
   display: block;
+}
+/* ticked and fixed (e.g. the only class in the Class filter): no pointer, no hover */
+.checkBox.locked {
+  cursor: default;
+  pointer-events: none;
 }
 .highlight {
   font-weight: 500;
@@ -431,7 +445,7 @@ h4 {
   align-items: center;
   min-width: 0;
   max-width: 100%;
-  margin-bottom: 10px;
+  margin-bottom: 2px;
   min-height: 22px;            /* same height with or without the chip, so the chart below doesn't jump */
 }
 .filter-title-row .filter-name {
@@ -460,6 +474,13 @@ h4 {
 }
 /* Visit type: stop before the (absolutely positioned) Collapse filters button; long selections scroll inside the chip.
    sizeSourceTitle() in graphSection.jsx sets the exact max-width; this is only the fallback before it runs */
+/* Visit type takes whatever room Sex and Age leave (large counts widen the age bars' labels): it may shrink below its
+   content's width, so the bars narrow instead of running past the strip's right edge */
+#source-container,
+#source-container .filterFlex,
+#source-container .category {
+  min-width: 0;
+}
 #source-container .filter-title-row {
   max-width: calc(100% - 70px);
   box-sizing: border-box;
@@ -562,8 +583,11 @@ h4 {
   max-height: 20px;
   border-radius: 5px;
   z-index: 500;
-  overflow-x: scroll;
+  /* auto + hidden scrollbar: 'scroll' reserves a scrollbar that Safari / Firefox draw inside the 20px header,
+     squeezing the content and pushing it out of view at the top */
+  overflow-x: auto;
   overflow-y:hidden;
+  scrollbar-width: none;
   border: 1px solid #ecedf0;
   background-color: white;
   /* color: #9597a6; */
@@ -573,6 +597,18 @@ h4 {
   padding: 3px 2px 3px 1px !important;
 }
 /* a dropdown header holding selection chips becomes a grey track, so the white chips sit inside it */
+/* a set with a single class: no dropdown, just the class as a fixed chip */
+.dropdownHeader.class-single {
+  pointer-events: none;
+  cursor: default;
+}
+/* even 3px of track around the chip (the default padding and chip margin leave more on the right) */
+.dropdownHeader.dropdownHeader-flexPadding.class-single {
+  padding: 3px 0 !important;
+}
+.dropdownHeader.class-single .class-selection {
+  margin-right: 0;
+}
 .dropdownHeader.dropdownHeader-flexPadding {
   background-color: #e4e4e7;   /* same as the band tracks, so it shows on the grey filter strip */
   border-color: transparent;
@@ -749,6 +785,17 @@ path.vizHoverActive {
 .band.bandOn.bandHover {
   box-shadow: var(--shadow-soft-hover);
 }
+/* sex filter: hovering the other sex previews the selected one turning off */
+.band.bandOn.bandPreviewOff {
+  color: var(--text-light);
+  font-weight: 400;
+  background-color: transparent;
+  box-shadow: none;
+}
+path.vizActive.vizHoverInactive {
+  stroke: var(--strip) !important;
+  stroke-width: 3px !important;
+}
 .viz {
   border-right: 1px solid white;  
   stroke: white;
@@ -764,8 +811,16 @@ path.vizHoverActive {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  overflow-x: scroll;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;      /* scrolls with trackpad / shift+wheel, no visible scrollbar */
   white-space: nowrap;
+}
+.dropdownHeader::-webkit-scrollbar,
+.dropdownTitleScrollable::-webkit-scrollbar,
+.dropdown-header::-webkit-scrollbar,
+#search-root-container::-webkit-scrollbar {
+  display: none;
 }
 .dropdownTitleEl {
   font-size: 9px;
@@ -846,7 +901,7 @@ path.vizHoverActive {
 .sidebarContainer {
   height: 85%;
   max-height: 100%;
-  overflow-y: scroll;
+  overflow-y: auto;
 }
 .marginRight {
   margin-right: 4px;
@@ -1009,6 +1064,7 @@ path.vizHoverActive {
   padding: 8px;
   background-color: rgba(255, 255, 255, 0.85);
   border-radius: 8px;
+  box-shadow: var(--shadow-float);   /* floats over the page, like the results dropdown below it */
 }
 #pending-summary {
   display: flex;
@@ -1415,7 +1471,8 @@ textarea:focus {
   left: 40px;  
   overflow: hidden;
   max-width: 500px;
-  overflow-x:scroll;
+  overflow-x: auto;
+  scrollbar-width: none;
   width: auto;
   align-items:center;
   justify-content: flex-start;
@@ -2170,6 +2227,11 @@ textarea:focus {
   border-right: none !important;
   border-radius: 2px;
 }
+/* cross-filtering: unselected pie slices are a step darker while another filter group has a selection on, so the
+   shrunken slices read against the strip */
+path.arc-path.cross.vizInactive {
+  fill: #d6d6dc;
+}
 /* visit type bars: same small rounding as the age bars */
 .source-geometry {
   border-radius: 2px;
@@ -2235,6 +2297,31 @@ input:checked + .rootline-slider::before {
 /* card views (Split by hierarchy / concept): the annotation icons sit inside the cards, so no room is kept above */
 #rootline-container.compact {
   margin-bottom: 8px;
+}
+#rootline-container .rl-pair {
+  gap: 10px;
+}
+#rootline-container .rl-break {
+  display: none;
+}
+/* narrow graph pane (sidebar expanded): the controls go on two rows -
+   year range, Group by, Magnitude split / Order by ... Total Counts */
+#rootline-container.two-rows {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  column-gap: 16px;
+  row-gap: 4px;
+}
+#rootline-container.two-rows .rl-controls.on {
+  display: contents !important;
+}
+#rootline-container.two-rows .rl-break {
+  display: block;
+  flex: 0 0 100%;
+  height: 0;
+}
+#rootline-container.two-rows .rl-total {
+  margin-left: auto;
 }
 #rootline-icon {
   width: 18px;
@@ -2406,7 +2493,7 @@ input:checked + .rootline-slider::before {
 }
 #graph-labels {
   width: 100%;
-  overflow-y: scroll;
+  overflow-y: auto;
   position: relative;
   display: flex;
   align-items: center;
@@ -2485,6 +2572,7 @@ input:checked + .rootline-slider::before {
 /* concept labels above the graph: roomier pills with a thin border */
 #graph-labels .labels {
   margin: 0 8px 8px 0;
+  padding: 3px 8px;
 }
 #graph-labels .label-circle {
   width: 10px;
@@ -2545,7 +2633,7 @@ input:checked + .rootline-slider::before {
 .dropdown-content {
   visibility: hidden;
   position: absolute;
-  overflow-y: scroll;
+  overflow-y: auto;
   top: 25px;
   z-index: 800;
 }
@@ -2737,7 +2825,8 @@ input:checked + .rootline-slider::before {
   border: 0.5px solid var(--textlightest);
   border-radius: 16px;
   z-index: 500;
-  overflow-x: scroll;
+  overflow-x: auto;           /* not 'scroll': Safari / Firefox would draw a scrollbar inside the header */
+  scrollbar-width: none;
   cursor:pointer;
 }
 .dropdown-header p {
@@ -3242,10 +3331,9 @@ input:checked + .rootline-slider::before {
   border-bottom: 1px solid var(--line);
   min-width: 0;
 }
+/* bands sit straight on white, like the hierarchy view's rows */
 .cg-band {
   display: flex;
-  border-radius: 8px;
-  background-color: #f7f7f9;
 }
 .cg-rail {
   position: sticky;
@@ -3274,19 +3362,351 @@ input:checked + .rootline-slider::before {
 .cg-col-header.divided {
   position: relative;
 }
+/* concept view: small name + code header over a bare chart, in a faint border; the root concept keeps its purple outline */
+.cg-card .graph-card-header {
+  padding: 0 7px;
+}
 .cg-card .graph-card-name {
   font-size: 9.5px;
 }
 .cg-card .graph-card-code {
   font-size: 8.5px;
 }
-.cg-card .graph-card-header {
-  padding: 0 8px;
-}
 .cg-card {
   border-radius: 6px;
+  background-color: transparent;
+  border-color: #e6e6ec;
+}
+/* concept view: each band's pill sits just above the band, which hugs its cards */
+.cg-rail .mult-chip {
+  top: -18px;
 }
 .cg-card.root {
   border-color: #7728ED;           /* the purple of the root concept outlines in the concept set */
   box-shadow: 0 0 0 0.5px #7728ED;
+}
+
+/* Split by hierarchy / concept: a card opens full size on click */
+.graph-card .graph-card-header,
+.graph-card .graph-card-svg {
+  cursor: pointer;
+}
+.graph-card:hover {
+  border-color: #c9c3e6;
+}
+.cg-card.root:hover {
+  border-color: #7728ED;
+}
+/* expanded card: Back in place of the year range; the card's name on its own line under the controls, at the left */
+#rootline-container.expanded {
+  flex-wrap: wrap;
+}
+#rootline-container > .flex,
+#rootline-container p:not(.expanded-name) {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#rootline-container .expanded-name {
+  flex: 0 0 100%;
+  margin-top: 12px;
+}
+.expanded-back {
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background-color: #f2f2f4;
+  color: #1d1d23;
+}
+.expanded-back:hover {
+  background-color: #e6e6ea;
+}
+.expanded-back p {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+}
+.expanded-back-icon {
+  font-size: 10px;
+}
+.expanded-name .graph-card-name {
+  font-size: 11px;
+}
+
+/* concept view: the hovered graph's name, code and value, on its own line under the controls */
+#cg-readout {
+  display: flex;
+  align-items: baseline;
+  margin-top: 8px;
+}
+#cg-readout .cg-readout-hint {
+  font-size: 11px;
+  color: #9a9cab;
+}
+#cg-readout .cg-readout-value {
+  margin-left: 10px;
+  font-size: 10.5px;
+  color: #1d1d23;
+}
+/* bare concept cards: the base line and the small year ticks need to show against the faint border */
+.cg-card .card-x .tick line,
+.cg-card .panel-base {
+  stroke: #b4b4c2;
+}
+/* hierarchy / concept view: hovering a graph fades the others' areas (and total lines) a little */
+#graph-multiples .graph-card .card-stack,
+#graph-multiples .graph-card .card-line {
+  transition: opacity 150ms ease;
+}
+#graph-multiples.hovering .graph-card:not(.active) .card-stack,
+#graph-multiples.hovering .graph-card:not(.active) .card-line {
+  opacity: 0.4;
+}
+
+/* age / sex filters while the filter is off (everything included): bars and slices a lighter grey than an active
+   filter's unselected values, and the band buttons faintly lit; selecting a band switches to white / grey */
+.filter-all .vizInactive {
+  background-color: #e9e9ed;
+  fill: #e9e9ed;
+}
+/* all age bands selected: after a pause they fade into the 'no filter' state */
+.filter-fading .viz,
+.filter-fading .band {
+  transition: background-color 450ms ease, fill 450ms ease, box-shadow 450ms ease, color 450ms ease !important;
+}
+.filter-all .band {
+  background-color: rgba(255, 255, 255, 0.45);
+}
+.filter-all .band.bandHover {
+  background-color: rgba(255, 255, 255, 0.85);
+}
+/* dragging across the age bands from the no-filter state: the bands dragged over keep the hover fill */
+.filter-all .band.bandOn {
+  background-color: rgba(255, 255, 255, 0.85);
+}
+
+/* ZOOM TO FIT (concept view): minis with no frame (roots keep the purple outline), hierarchy names above their
+   first mini, the y range under each band's pill (or top right with one shared axis) */
+#graph-multiples.concept-fit {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.fit-inner {
+  position: relative;
+}
+.fit-card {
+  position: absolute;
+  border-radius: 4px;
+  border-color: transparent;
+}
+.fit-card:hover {
+  border-color: #c9c3e6;
+}
+.fit-card.root,
+.fit-card.root:hover {
+  border-color: #7728ED;
+  box-shadow: none;
+}
+.fit-label {
+  position: absolute;
+  margin: 0;
+  font-size: 9.5px;
+  line-height: 15px;
+  font-weight: 500;
+  color: #3f3f45;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fit-rail {
+  position: absolute;
+  left: 0;
+}
+.fit-rail .mult-chip {
+  position: static;
+  display: inline-block;
+}
+.fit-range {
+  display: block;
+  margin-top: 4px;
+  font-size: 9.5px;
+  color: #9597a6;
+  white-space: nowrap;
+}
+.fit-range-corner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin-top: 0;
+  line-height: 15px;
+}
+.card-ruler .ruler-dot {
+  fill: #7728ED;
+  stroke: white;
+  stroke-width: 1px;
+}
+/* concept view: the readout line, with the zoom to fit button at its right (overhanging the line a little, so the
+   line's height doesn't change) */
+#rootline-container .cg-readout-row {
+  position: relative;
+  flex: 0 0 100%;
+  margin-top: 12px;
+}
+#rootline-container .cg-readout-row #cg-readout {
+  margin: 0;
+  padding-right: 100px;
+  box-sizing: border-box;
+}
+/* the readout line's right end: pin scale toggle, pinned chip, zoom to fit */
+.cg-readout-actions {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+/* zoom to fit button: a text button with the expand button's frame */
+.concept-fit-btn {
+  height: 24px;
+  margin-left: 0;
+  width: auto;
+  flex-shrink: 0;
+  padding: 0 10px;
+  cursor: pointer;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #565867;
+}
+.concept-fit-btn:hover {
+  color: #1d1d23;
+}
+
+/* PIN (concept view): the pinned concept's line over the other graphs */
+.pin-overlay .pin-line {
+  fill: none;
+  stroke: #1d1d23;
+  stroke-opacity: 0.85;
+  stroke-linejoin: round;
+}
+.pin-overlay .pin-cut {
+  fill: none;
+  stroke: #1d1d23;
+  stroke-width: 2px;
+  stroke-dasharray: 2 2;
+}
+#graph-multiples.hovering .graph-card:not(.active) .pin-overlay {
+  opacity: 0.35;
+}
+/* pin icon: on hover, and always on the pinned card */
+.pin-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-right: -6px;
+  border-radius: 4px;
+  font-size: 11px;
+  color: #9597a6;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.graph-card:hover .pin-btn,
+.pin-btn.on {
+  opacity: 1;
+}
+.pin-btn:hover {
+  color: #1d1d23;
+  background-color: #f0f0f3;
+}
+.pin-btn.on {
+  color: #1d1d23;
+}
+.pin-btn svg {
+  transform: rotate(30deg);
+}
+.pin-btn.on svg {
+  transform: none;
+}
+.fit-card .pin-btn {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  margin-right: 0;
+  background-color: rgba(255, 255, 255, 0.85);
+}
+/* the pinned graph: a dark outline (over the root purple) */
+.cg-card.pinned,
+.cg-card.pinned:hover {
+  border-color: #1d1d23;
+  box-shadow: 0 0 0 0.5px #1d1d23;
+}
+/* readout line: the pinned concept's value after the hovered one */
+#cg-readout .cg-readout-pin {
+  margin-left: 14px;
+  padding-left: 10px;
+  border-left: 1.5px solid #1d1d23;
+  font-size: 10.5px;
+  color: #565867;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 180px;
+}
+/* pinned chip and the Values / Shape toggle */
+.pin-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 0 4px 0 8px;
+  border: 1px solid #1d1d23;
+  border-radius: 8px;
+  font-size: 10.5px;
+  color: #1d1d23;
+  background-color: white;
+}
+.pin-chip-icon {
+  font-size: 9px;
+}
+.pin-chip-name {
+  max-width: 140px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pin-chip-x {
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+  color: #565867;
+}
+.pin-chip-x:hover {
+  color: #1d1d23;
+}
+.pin-mode {
+  display: flex;
+  height: 22px;
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 8px;
+  background-color: #ececf0;
+}
+.pin-mode-itm {
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  color: #565867;
+}
+.pin-mode-itm.on {
+  background-color: white;
+  color: #1d1d23;
+  font-weight: 500;
 }

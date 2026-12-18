@@ -13,6 +13,7 @@ import { HLL_COUNT } from './mergeHll.js';
 import { UMAP } from 'umap-js';
 import { createEhrAgent, trackApiRequests } from './agentHooks.js';
 import { agentCursorApi, initAgentCursor } from './agentCursor.js';
+import { parseRoot, entriesToPath } from './urlExpression.js';
 
 function App() {
   const API_BASE_URL = process.env.REACT_APP_API_BASE_URL || 'http://127.0.0.1:8564';
@@ -36,6 +37,9 @@ function App() {
   const { urlCode } = useParams()
   const location = useLocation()
   const root = location.pathname.slice(1)
+  // the URL holds each concept id plus its set expression (see urlExpression.js); the set reloads only when the ids change
+  const rootEntries = useMemo(() => parseRoot(root), [root])
+  const rootKey = rootEntries.map(e => e.id).join(',')
   const [loaded,setLoaded] = useState(false)
   const [selectedConcepts,setSelectedConcepts] = useState([])
   const [rootConcepts,setRootConcepts] = useState()
@@ -79,7 +83,6 @@ function App() {
   const [searchFilter, setSearchFilter] = useState([])
   const [refresh,setRefresh] = useState(false)
   const [inclusions, setInclusions] = useState([])
-  const [expression, setExpression] = useState([])
   const [edges, setEdges] = useState([])
   // const [maxDistance, setMaxDistance] = useState()
   const [subspaces, setSubspaces] = useState()
@@ -98,6 +101,8 @@ function App() {
   const [incidenceData,setIncidenceData] = useState()
   const [personData,setPersonData] = useState()
   const [personFilterData,setPersonFilterData] = useState()
+  // the same filter counts with the sex / age / visit selections applied (cross-filtered: each group ignores its own); null while no filter is on
+  const [personCrossData,setPersonCrossData] = useState(null)
   const [graphLoading,setGraphLoading] = useState(false)
   // concept ids in the current root that the API reports as not in the data (HTTP 400)
   const [missingConcepts, setMissingConcepts] = useState([])
@@ -298,48 +303,71 @@ function App() {
     if (filteredCounts.all.length > 0) {
       if (visitTypeNames && extent) {
         if (countType === 'record' || countType === 'measurement') {
-          // gender 
-          let sumsGender = []
-          genders.forEach(g => selectedConcepts.forEach(d => sumsGender.push({id: g, sum: d.leaf ? getCounts(d.data.descendant_code_counts.filter(e => (e.calendar_year >= extent[0] && e.calendar_year <= extent[1])).filter(e => e.gender_concept_id === g),'node_record_counts') : getCounts(d.data.code_counts.filter(e => (e.calendar_year >= extent[0] && e.calendar_year <= extent[1])).filter(e => e.gender_concept_id === g),'node_record_counts')})))
-          genders.forEach(g => genderDataVar.push({id:g, sum:d3.sum(sumsGender.filter(d => d.id === g).map(d => d.sum))}))
+          // cross-filtering: each group's numbers ('sum') count only the records the OTHER groups' selections keep;
+          // 'total' ignores every selection (drawn as a faint ghost behind the filtered value)
+          const inExtent = e => e.calendar_year >= extent[0] && e.calendar_year <= extent[1]
+          const keep = {
+            gender: e => graphFilter.gender.includes(-1) || graphFilter.gender.includes(e.gender_concept_id),
+            age: e => graphFilter.age.includes(-1) || graphFilter.age.includes(e.age_decile),
+            source: e => graphFilter.source.includes(-1) || graphFilter.source.includes(getVisitGroupConceptId(e)),
+          }
+          const rows = selectedConcepts.flatMap(d => (d.leaf ? d.data.descendant_code_counts : d.data.code_counts).filter(inExtent))
+          // totals and cross-filtered sums per value of one group
+          const tally = (group, valueOf) => {
+            const others = Object.keys(keep).filter(k => k !== group).map(k => keep[k])
+            const total = new Map(), sum = new Map()
+            rows.forEach(e => {
+              const v = valueOf(e), n = e.node_record_counts ?? 0
+              total.set(v, (total.get(v) ?? 0) + n)
+              if (others.every(f => f(e))) sum.set(v, (sum.get(v) ?? 0) + n)
+            })
+            return v => ({ sum: sum.get(v) ?? 0, total: total.get(v) ?? 0 })
+          }
+          const genderOf = tally('gender', e => e.gender_concept_id)
+          const ageOf = tally('age', e => e.age_decile)
+          const sourceOf = tally('source', e => getVisitGroupConceptId(e))
+          // gender
+          genders.forEach(g => genderDataVar.push({id:g, ...genderOf(g)}))
           // age
-          let ageSums = []
-          ages.forEach(a => selectedConcepts.forEach(d => ageSums.push({id: a, sum: d.leaf ? getCounts(d.data.descendant_code_counts.filter(e => (e.calendar_year >= extent[0] && e.calendar_year <= extent[1])).filter(e => e.age_decile === a),'node_record_counts') : getCounts(d.data.code_counts.filter(e => (e.calendar_year >= extent[0] && e.calendar_year <= extent[1])).filter(e => e.age_decile === a),'node_record_counts')})))
-          ages.forEach(a => ageDataVar.push({id:a, sum: d3.sum(ageSums.filter(d => d.id === a).map(d => d.sum))}))
+          ages.forEach(a => ageDataVar.push({id:a, ...ageOf(a)}))
           ageDataVar = ageDataVar.sort((a,b) => a.id - b.id)
-          // source 
-          let sourceSums = []
-          visitTypeNames.forEach(obj => selectedConcepts.forEach(d => sourceSums.push({id: obj.visitGroupConceptId,sum: d.leaf ? getCounts(d.data.descendant_code_counts.filter(e => (e.calendar_year >= extent[0] && e.calendar_year <= extent[1])).filter(e => getVisitGroupConceptId(e) === obj.visitGroupConceptId),'node_record_counts') : getCounts(d.data.code_counts.filter(e => (e.calendar_year >= extent[0] && e.calendar_year <= extent[1])).filter(e => getVisitGroupConceptId(e) === obj.visitGroupConceptId),'node_record_counts')})))
-          const sourceDataVar = categories.map(obj => ({key:obj.key,codes:visitTypeNames.filter(d => obj.codes.includes(d.conceptCode)).map(d => ({id:d.visitGroupConceptId,code:d.conceptCode,name:d.conceptName,sum:d3.sum(sourceSums.filter(s => s.id === d.visitGroupConceptId).map(s => s.sum))}))}))
+          // source
+          const sourceItem = d => ({id:d.visitGroupConceptId,code:d.conceptCode,name:d.conceptName,...sourceOf(d.visitGroupConceptId)})
+          const sourceDataVar = categories.map(obj => ({key:obj.key,codes:visitTypeNames.filter(d => obj.codes.includes(d.conceptCode)).map(sourceItem)}))
           const categorizedCodes = new Set(categories.map(obj => obj.codes).flat())
           const otherCodes = visitTypeNames
             .filter(d => !categorizedCodes.has(d.conceptCode))
-            .map(d => ({id:d.visitGroupConceptId,code:d.conceptCode,name:d.conceptName,sum:d3.sum(sourceSums.filter(s => s.id === d.visitGroupConceptId).map(s => s.sum))}))
+            .map(sourceItem)
           if (otherCodes.length > 0) sourceDataVar.push({key:'Other',codes:otherCodes})
-          const sorted = sourceDataVar.map(obj => ({...obj,codes:obj.codes.sort((a,b) => a.sum - b.sum)}))
+          // order by the unfiltered totals, so the visit types don't reshuffle as filters change
+          const sorted = sourceDataVar.map(obj => ({...obj,codes:obj.codes.sort((a,b) => a.total - b.total)}))
           setFilterData({gender:genderDataVar,age:ageDataVar,source:sorted,countType})
         } 
         else if ((countType === 'person' || countType === 'prevalence' || countType === 'incidence') && personFilterData) {
           if (personFilterData.length > 0) {
+            // 'total' from the unfiltered counts, 'sum' from the cross-filtered ones (the API leaves out values that drop to 0)
+            const crossSum = new Map((personCrossData ?? []).map(f => [f.filter + ':' + f.stratum, f.person_counts]))
+            const sumOf = f => personCrossData ? (crossSum.get(f.filter + ':' + f.stratum) ?? 0) : f.person_counts
             // gender
-            genderDataVar = personFilterData.filter(f => f.filter === 'sex').map(f => ({id:f.stratum,sum:f.person_counts})) 
+            genderDataVar = personFilterData.filter(f => f.filter === 'sex').map(f => ({id:f.stratum,sum:sumOf(f),total:f.person_counts}))
             // age
-            ageDataVar = personFilterData.filter(f => f.filter === 'age').map(f => ({id:f.stratum,sum:f.person_counts}))
+            ageDataVar = personFilterData.filter(f => f.filter === 'age').map(f => ({id:f.stratum,sum:sumOf(f),total:f.person_counts}))
             ageDataVar = ageDataVar.sort((a,b) => a.id - b.id)
             // source
-            const filterList = personFilterData.filter(f => f.filter === 'visit').map(f => ({id:f.stratum,code:visitTypeNames.find(n => n.visit_group_concept_id === f.stratum).concept_code,name:visitTypeNames.find(n => n.visit_group_concept_id === f.stratum).concept_name,sum:f.person_counts}))
+            const filterList = personFilterData.filter(f => f.filter === 'visit').map(f => ({id:f.stratum,code:visitTypeNames.find(n => n.visit_group_concept_id === f.stratum).concept_code,name:visitTypeNames.find(n => n.visit_group_concept_id === f.stratum).concept_name,sum:sumOf(f),total:f.person_counts}))
             const byCategory = categories.map(obj => ({...obj,codes:filterList.filter(f => obj.codes.includes(f.code))}))
               .filter(obj => obj.codes.length > 0)
             const categorizedCodes = new Set(categories.map(obj => obj.codes).flat())
             const otherCodes = filterList.filter(f => !categorizedCodes.has(f.code))
             if (otherCodes.length > 0) byCategory.push({key:'Other',codes:otherCodes})
-            const sorted = byCategory.map(obj => ({...obj,codes:obj.codes.sort((a,b) => a.sum - b.sum)}))
+            const sorted = byCategory.map(obj => ({...obj,codes:obj.codes.sort((a,b) => a.total - b.total)}))
             setFilterData({gender:genderDataVar,age:ageDataVar,source:sorted,countType})
           }
         }
       } 
     } else setFilterData({gender:[],age:[],source:[],countType})
-  }, [filteredCounts,personFilterData,extent,countType])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filteredCounts,personFilterData,personCrossData,extent,countType,graphFilter])
 
   const maxGender = useMemo(() => {if (filterData.gender && filterData.gender.length > 0) return filterData.gender.reduce((max, obj) => obj.sum > max.sum ? obj : max).id},[filterData.gender])
 
@@ -940,7 +968,7 @@ function App() {
     }
   }
 
-  function getFilterQueryString() {
+  function getFilterQueryString(withStrata = false) {
     let mapLeaf = []
     let mappingData = []
     if (relationship === 'mappings') mapLeaf = selectedConcepts.filter(c => c.leaf)
@@ -949,6 +977,12 @@ function App() {
     if (mappingsToAdd.length > 0) mappingData = mappingsToAdd.map(m => ({name:m.name.toString(),type:'M',include:''}))
     conceptData = [...conceptData,...mappingData]
     const obj = { conceptIds: conceptData.map(d => `${d.name}${d.type}${d.include}`).join(','),yearsRange:yearSelection ? yearSelection[0] + ',' + yearSelection[1] : extent[0] + ',' + extent[1] }
+    // cross-filtered counts: the selected strata too (the API leaves each group's own selection out of its numbers)
+    if (withStrata) {
+      if (!graphFilter.gender.includes(-1)) obj.sexStratum = graphFilter.gender.join(',')
+      if (!graphFilter.age.includes(-1)) obj.ageStratum = graphFilter.age.join(',')
+      if (!graphFilter.source.includes(-1)) obj.visitStratum = graphFilter.source.join(',')
+    }
     return Object.entries(obj)
       .filter(([key, value]) => value !== '')
       .map(([key, value]) => `${key}=${value}`)
@@ -1390,12 +1424,11 @@ function App() {
       const { signal } = controller
       const isAbort = err => err.name === 'AbortError' || signal.aborted
       cleanup = () => controller.abort()
-      const rootArray = root.split(',').map(Number)
+      const rootArray = rootEntries.map(e => e.id)
       setRootConcepts(rootArray)
-      if (expression.length > 0) {
-        setDescendantsFilter(expression.filter(e => !e.descendants).map(e => e.name))
-        setExcludeList(expression.filter(e => e.exclude).map(e => e.name))
-      }
+      // set expression from the URL suffixes (plain id: descendants on, exclude off)
+      setDescendantsFilter(rootEntries.filter(e => !e.descendants).map(e => e.id))
+      setExcludeList(rootEntries.filter(e => e.exclude).map(e => e.id))
       // fetch one endpoint for every root concept; a 400 means the concept isn't in the data
       const fetchAll = endpoint => Promise.all(rootArray.map(r =>
         fetch(`${API_BASE_URL}/${endpoint}?conceptId=${r}`, { signal })
@@ -1445,7 +1478,18 @@ function App() {
         .catch(handleError)
     }
     return () => cleanup()
-  },[root])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[rootKey])
+
+  // keep the URL's set-expression suffixes in step with the sidebar toggles (replace: toggles don't add history entries)
+  useEffect(()=>{
+    // wait until the loaded set is this URL's set (on first render the lists are still empty)
+    if (rootEntries.length === 0 || rootConcepts?.join(',') !== rootKey) return
+    const eSet = new Set(excludeList), dSet = new Set(descendantsFilter)
+    const path = entriesToPath(rootEntries.map(e => ({ id: e.id, exclude: eSet.has(e.id), descendants: !dSet.has(e.id) })))
+    if (path !== location.pathname) navigate(path, { replace: true })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[excludeList, descendantsFilter])
 
   useEffect(()=>{if(treeDataArray && !countsDataArray && !loading && nodes.length > 0) setGraphLoading(true)},[loading])
 
@@ -1614,6 +1658,28 @@ function App() {
     return () => { clearTimeout(timeout); controller.abort() }
   }, [selectedConcepts, countType, yearSelection])
 
+  // person filters, cross-filtered: the same counts with the sex / age / visit selections applied (none on: not needed)
+  useEffect(() => {
+    const anyFilter = !graphFilter.gender.includes(-1) || !graphFilter.age.includes(-1) || !graphFilter.source.includes(-1)
+    if (!anyFilter) { setPersonCrossData(null); return }
+    if (!selectedConcepts || selectedConcepts.length > personMax || !extent || countType === 'record' || countType === 'measurement') return
+    const callName = countType === 'incidence' ? 'getPersonCountsIncidenceFilters' : 'getPersonCountsFilters'
+    const controller = new AbortController()
+    const timeout = setTimeout(() => {
+      const queryString = getFilterQueryString(true)
+      if (!queryString.includes('conceptIds')) return
+      fetch(`${API_BASE_URL}/${callName}?${queryString}`, { signal: controller.signal })
+        .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status} for cross-filter data`); return res.json() })
+        .then(data => setPersonCrossData(data))
+        .catch(err => {
+          if (err.name === 'AbortError') return
+          console.error('Fetch failed:', err.message)
+        })
+    }, 300)
+    return () => { clearTimeout(timeout); controller.abort() }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedConcepts, countType, yearSelection, graphFilter])
+
   // upset / prevalence / incidence / lab values
   useEffect(() => {
     if (countType === 'person') {
@@ -1775,9 +1841,8 @@ function App() {
 
   // reload the set without the concepts the API couldn't find
   function loadWithoutMissing() {
-    const remaining = root.split(',').filter(id => !missingConcepts.includes(Number(id)))
-    setExpression(prev => prev.filter(e => !missingConcepts.includes(Number(e.name))))
-    navigate(remaining.length > 0 ? `/${remaining.join(',')}` : '/')
+    const remaining = rootEntries.filter(e => !missingConcepts.includes(e.id))
+    navigate(remaining.length > 0 ? entriesToPath(remaining) : '/')
   }
 
   useEffect(()=>{
@@ -1805,7 +1870,6 @@ function App() {
         setSearchFilter = {setSearchFilter}
         refresh = {refresh}
         setRefresh = {setRefresh}
-        setExpression = {setExpression}
         setLoading = {setLoading}
         loading = {loading}
         API_BASE_URL = {API_BASE_URL}
@@ -1832,8 +1896,8 @@ function App() {
       </div>}
       <div style = {{display: 'none'}} id = "error-message">Concept not found</div>
       {root && missingConcepts.length > 0 && (() => {
-        const ids = root.split(',')
-        const allMissing = ids.every(id => missingConcepts.includes(Number(id)))
+        const ids = rootEntries.map(e => e.id)
+        const allMissing = ids.every(id => missingConcepts.includes(id))
         return <div className = "loading" id = "missing-overlay">
           <div id = "missing-panel">
             <h2>{allMissing ? (ids.length > 1 ? 'These concepts cannot be found' : 'This concept cannot be found') : 'Some concepts in this set cannot be found'}</h2>

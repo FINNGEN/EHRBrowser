@@ -19,6 +19,7 @@
     import { createPortal } from 'react-dom'
     import rootLineIcon from '../../img/root-line.svg'
     import * as d3 from "d3";
+    import { parseRoot, entriesToPath } from '../../urlExpression.js'
     import po from '../../po.js';
     import textures from 'textures';
     import chroma from 'chroma-js';
@@ -123,6 +124,15 @@
         const fitScaleRef = useRef(1)      
         const treeZoomedRef = useRef(false) 
         const fittingRef = useRef(false)   
+        // tree link and prune arrowheads grow with the lines' stroke when zoomed out (sized for the stroke at scale 1)
+        const arrowScaleRef = useRef(1)
+        function scalePruneArrows(k) {
+            const f = (1.5 + 1.2 / k) / 2.7
+            arrowScaleRef.current = f
+            d3.selectAll('.tree-arrow, .prune-arrow, .prune-curve-arrow').attr('transform', function () {
+                return (this.getAttribute('transform') || '').replace(/\s*scale\([^)]*\)/, '') + ' scale(' + f + ')'
+            })
+        }
         const minimapLockedRef = useRef(false)
         const MINIMAP_MAX_K = 0.3
         const FIT_TOLERANCE = 1.02 
@@ -390,7 +400,9 @@
             const {x,y,k} = e.transform
             d3.select("#tree-graphics").attr("transform", "translate(" + x + "," + y + ")" + " scale(" + k + ")");
             if (e.sourceEvent) d3.select('#neighborhood-outline').remove()
-            d3.selectAll('.line-path').attr('stroke-width',1.5 + (1.2/k))
+            // links and prune lines / curves: thicker when zoomed out, so they stay visible
+            d3.selectAll('.line-path, .prune-line, .prune-curve-line').attr('stroke-width',1.5 + (1.2/k))
+            scalePruneArrows(k)
             const THRESHOLD = 0.16
             const BOOST = 1.1
             const scale = Math.min(6 * BOOST, BOOST * Math.sqrt(THRESHOLD / k)) 
@@ -500,7 +512,8 @@
 
             d3.select('#tree-graphics').transition()
                 .attr("transform", `translate(${translateX},${translateY}) scale(${scale})`)
-            d3.selectAll('.line-path').attr('stroke-width',1.5 + (1.2/scale))
+            d3.selectAll('.line-path, .prune-line, .prune-curve-line').attr('stroke-width',1.5 + (1.2/scale))
+            scalePruneArrows(scale)
             const THRESHOLD = 0.16
             const BOOST = 1.1
             const k = Math.min(6 * BOOST, BOOST * Math.sqrt(THRESHOLD / scale)) 
@@ -757,8 +770,9 @@
                         d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')
                     })
                     .on('click',(e,d) => {
-                        const arrayToString = rootConcepts.filter(root => root !== d.name).join(",")
-                        navigate(`/${arrayToString}`)
+                        // the other concepts keep their set expression suffixes
+                        const remaining = parseRoot(window.location.pathname.slice(1)).filter(e => e.id !== d.name)
+                        navigate(remaining.length > 0 ? entriesToPath(remaining) : '/')
                     })
                 const conceptCard = conceptSection.append('div')
                     .classed('set-card concept-card',true)
@@ -934,8 +948,9 @@
                         d3.select('#set-trash-' + d.name).transition(1000).style('max-width', '0px').style('opacity', 0).style('margin-right', '0px')
                     })
                     .on('click',(e,d) => {
-                        const arrayToString = rootConcepts.filter(root => root !== d.name).join(",")
-                        navigate(`/${arrayToString}`)
+                        // the other concepts keep their set expression suffixes
+                        const remaining = parseRoot(window.location.pathname.slice(1)).filter(e => e.id !== d.name)
+                        navigate(remaining.length > 0 ? entriesToPath(remaining) : '/')
                     })
                 update.select('.set-card')
                     .style('box-shadow', d => inclusions.includes(d.name) || (d.leaf && countType === 'record') || (d.leaf && countType === 'person' && relationship !== 'mappings') ? 'var(--shadow-soft)' : 'none')
@@ -1255,7 +1270,7 @@
                                     let y
                                     if (countType === 'record' || countType === 'measurement') y = d.source.distance >= d.target.distance ? d.target.record_counts !== 0 ? cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.record_counts)) + 18 : cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.record_counts)) + 25 : d.target.record_counts !== 0 ? cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.record_counts)) - 48 : cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.record_counts)) - 50
                                     else y = d.source.distance >= d.target.distance ? d.target.person_counts !== 0 ? cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.person_counts)) + 18 : cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.person_counts)) + 25 : d.target.person_counts !== 0 ? cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.person_counts)) - 48 : cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.person_counts)) - 50
-                                    return d.source.distance >= d.target.distance ? "translate(" + x + "," + y + ")" : "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                    return (d.source.distance >= d.target.distance ? "translate(" + x + "," + y + ")" : "translate(" + x + "," + y + ")rotate(" + 180 + ")") + " scale(" + arrowScaleRef.current + ")"
                                 }) 
                         return geometry 
                     }, update => {
@@ -1323,7 +1338,7 @@
                                     let y
                                     if (countType === 'record' || countType === 'measurement') y = d.source.distance >= d.target.distance ? d.target.record_counts !== 0 ? cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.record_counts)) + 18 : cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.record_counts)) + 25 : d.target.record_counts !== 0 ? cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.record_counts)) - 48 : cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.record_counts)) - 50
                                     else y = d.source.distance >= d.target.distance ? d.target.person_counts !== 0 ? cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.person_counts)) + 18 : cy + (genHeight[d.target.distance]) + scaleRadius(Math.sqrt(d.target.person_counts)) + 25 : d.target.person_counts !== 0 ? cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.person_counts)) - 48 : cy + (genHeight[d.target.distance]) - scaleRadius(Math.sqrt(d.target.person_counts)) - 50
-                                    return d.source.distance >= d.target.distance ? "translate(" + x + "," + y + ")" : "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                    return (d.source.distance >= d.target.distance ? "translate(" + x + "," + y + ")" : "translate(" + x + "," + y + ")rotate(" + 180 + ")") + " scale(" + arrowScaleRef.current + ")"
                                 })    
                     },exit => exit.remove())
             }
@@ -2194,7 +2209,7 @@
                             .attr("transform", d => {
                                 let x = d.x
                                 let y = cy + (genHeight[d.distance]) + (num - 20)
-                                return "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                return "translate(" + x + "," + y + ")rotate(" + 180 + ") scale(" + arrowScaleRef.current + ")"
                             }) 
                         node.selectAll(".prune-curve").data(d => d.connections)
                         .join(enter => {
@@ -2239,7 +2254,7 @@
                                 .attr("transform", d => {
                                     let x = d.mid
                                     let y = cy + (genHeight[nodes.filter(e => e.name === d.source)[0].distance]) + (num - 20)
-                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ") scale(" + arrowScaleRef.current + ")"
                                 }) 
                         },update => {
                             update 
@@ -2271,7 +2286,7 @@
                                 .attr("transform", d => {
                                     let x = d.mid
                                     let y = cy + (genHeight[nodes.filter(e => e.name === d.source)[0].distance]) + (num - 20)
-                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ") scale(" + arrowScaleRef.current + ")"
                                 })    
                         })
                         geometry.append('rect')
@@ -2975,7 +2990,7 @@
                             .attr("transform", d => {
                                 let x = d.x
                                 let y = cy + (genHeight[d.distance]) + (num - 20)
-                                return "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                return "translate(" + x + "," + y + ")rotate(" + 180 + ") scale(" + arrowScaleRef.current + ")"
                             }) 
                         update.selectAll(".prune-curve").data(d => d.connections)
                         .join(enter => {
@@ -3020,7 +3035,7 @@
                                 .attr("transform", d => {
                                     let x = d.mid
                                     let y = cy + (genHeight[nodes.filter(e => e.name === d.source)[0].distance]) + (num - 20)
-                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ") scale(" + arrowScaleRef.current + ")"
                                 }) 
                         },update => {
                             update 
@@ -3052,7 +3067,7 @@
                                 .attr("transform", d => {
                                     let x = d.mid
                                     let y = cy + (genHeight[nodes.filter(e => e.name === d.source)[0].distance]) + (num - 20)
-                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ")"
+                                    return "translate(" + x + "," + y + ")rotate(" + 180 + ") scale(" + arrowScaleRef.current + ")"
                                 })    
                         })
                         bindTreeNodeHover(update)
@@ -6119,8 +6134,11 @@
                 document.getElementById("header-classes").style.maxWidth =  document.getElementById("sidebar-filters").clientWidth - document.getElementById('levels-container').clientWidth - document.getElementById('classes-label-container').clientWidth - document.getElementById("filter-title").clientWidth - 40 + 'px'
                 // like the sex / age filters: nothing is ticked while the filter is off (['All']); clicking ticks a class
                 // (only ticked classes are shown), clicking it again unticks it, and unticking the last one turns the filter off
-                const isOn = c => !classFilter.includes('All') && classFilter.includes(c)
+                // a single class is always in effect (the filter can't change anything): it shows ticked and can't be clicked
+                const onlyClass = fullClassList.length === 1
+                const isOn = c => onlyClass || (!classFilter.includes('All') && classFilter.includes(c))
                 const selectClass = c => {
+                    if (onlyClass) return
                     let newFilter
                     if (classFilter.includes('All')) newFilter = [c]
                     else if (classFilter.includes(c)) newFilter = classFilter.filter(x => x !== c)
@@ -6139,6 +6157,7 @@
                             .each(function () { d3.select(this).append('i').classed('fa-solid fa-check', true) })
                             .attr('id', d => 'check-box-'+d.replace(/\s+/g, ""))
                             .classed('checked', d => isOn(d))
+                            .classed('locked', onlyClass)
                             .on('click', (e,d) => selectClass(d))
                         container.append('p')
                             .classed('class-p',true)
@@ -6151,14 +6170,29 @@
                             .style('opacity', d => allClasses.includes(d) ? 1 : 0.2) 
                         update.select('.class-check-box')
                             .classed('checked', d => isOn(d))
+                            .classed('locked', onlyClass)
                             .on('click', (e,d) => selectClass(d))
                         update.select('.class-p')
                             .style('font-weight', d => isOn(d) ? 500 : 400)
                             .style('color', d => isOn(d) ? '#1d1d23' : '#565867')
                             .html(d => d)
                     })
-                const classSelections = classFilter
-                d3.select('#header-classes').classed('dropdownHeader-flexPadding',!classSelections.includes('All') ? true : false)
+                // the header: the ticked classes, 'All' while the filter is off, or the only class. A single class has
+                // no dropdown: it shows as a chip (like a selected class) with no x, and the header can't be opened
+                const classSelections = onlyClass ? fullClassList : classFilter
+                const filterOn = !onlyClass && !classFilter.includes('All')
+                const chipped = filterOn || onlyClass
+                d3.select('#header-classes')
+                    .classed('dropdownHeader-flexPadding', chipped)
+                    .classed('class-single', onlyClass)
+                d3.selectAll('#open-classes, #close-classes').style('display', function () {
+                    if (onlyClass) return 'none'
+                    // put the carets back (closed state) when the set gains classes again
+                    return this.id === 'open-classes'
+                        ? (d3.select('#dropdown-classes').style('visibility') === 'visible' ? 'none' : 'block')
+                        : (d3.select('#dropdown-classes').style('visibility') === 'visible' ? 'block' : 'none')
+                })
+                if (onlyClass) d3.select('#dropdown-classes').style('visibility', 'hidden')
                 const selections = d3.select('#class-selections')
                     .selectAll('.class-selection')
                     .data(classSelections, d => d)
@@ -6166,26 +6200,27 @@
                     enter => {
                         const div = enter.append('div')
                             .classed('class-selection flex',true)
-                            .classed('dropdownTitleEl', () => !classSelections.includes('All') ? true : false)
-                            .classed('filterActive', () => !classSelections.includes('All') ? true : false)
-                            .style('pointer-events', () => !classSelections.includes('All') && fullClassList.length > 1 ? 'all' : 'none')
                         div.append('p')
                             .html(d => d)
                         div.append('i')
                             .classed('fa-solid fa-x icon',true)
-                            .style('display', () => !classSelections.includes('All') && fullClassList.length > 1 ? 'block' : 'none')
                         return div
                     },
                     update => update,
                     exit => exit.remove()
                 )
                 merged
+                    .classed('dropdownTitleEl', chipped)
+                    .classed('filterActive', chipped)
+                    .style('pointer-events', filterOn ? 'all' : 'none')
+                merged.select('i').style('display', filterOn ? 'block' : 'none')
+                merged
                     .on('click', (e, d) => {
                         selectClass(d)
                     })
-                document.getElementById("header-classes").style.minWidth =  document.getElementById('dropdown-classes').clientWidth - 12 + 'px'
+                document.getElementById("header-classes").style.minWidth = onlyClass ? '' : document.getElementById('dropdown-classes').clientWidth - 12 + 'px'
             }
-        },[maxLevel,classFilter,allClasses,graphSectionWidth])
+        },[maxLevel,classFilter,allClasses,graphSectionWidth,fullClassList])
 
         // CALL FUNCTIONS
         useEffect(()=>{
