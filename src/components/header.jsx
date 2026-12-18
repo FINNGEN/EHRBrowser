@@ -9,6 +9,7 @@ import { faX, faSliders } from '@fortawesome/free-solid-svg-icons'
 import { faCaretDown, faCaretUp } from '@fortawesome/free-solid-svg-icons'
 import * as d3 from "d3";
 import { InfoIcon } from './infoIcon'
+import { parseRoot, entriesToPath } from '../urlExpression.js'
 
 function Header (props) {
     const color = props.color
@@ -32,7 +33,6 @@ function Header (props) {
     // const setIsConceptSet = props.setIsConceptSet
     const refresh = props.refresh
     const setRefresh = props.setRefresh
-    const setExpression = props.setExpression
     const setLoading = props.setLoading
     const loading = props.loading
     const API_BASE_URL = props.API_BASE_URL
@@ -102,10 +102,12 @@ function Header (props) {
         setRefresh(true)
         setLoading(true)
         // leave out concepts the API couldn't find, so adding to a set with missing concepts doesn't fail again
-        const rootIds = root ? root.split(',').filter(id => !missingConcepts.includes(Number(id))) : []
-        if (missingConcepts.length > 0) setExpression(prev => prev.filter(e => !missingConcepts.includes(Number(e.name))))
-        const newIds = pendingConcepts.map(p => p.concept_id.toString()).filter(id => !rootIds.includes(id))
-        navigate(`/${[...rootIds, ...newIds].join(',')}`)
+        // existing concepts keep their set expression; new ones get the default
+        const kept = parseRoot(root).filter(e => !missingConcepts.includes(e.id))
+        const keptIds = kept.map(e => e.id)
+        const added = pendingConcepts.map(p => p.concept_id).filter(id => !keptIds.includes(id))
+            .map(id => ({ id, exclude: false, descendants: true }))
+        navigate(entriesToPath([...kept, ...added]))
     }
 
     // COUNT TYPE: toggle, or a dropdown when the expanded search would be narrower than MIN_SEARCH_WIDTH
@@ -140,12 +142,11 @@ function Header (props) {
         try {
             const parsed = JSON.parse(jsonInput);
             const items = parsed.items
-            const obj = items.map(item => ({name:item.concept.CONCEPT_ID,exclude:item.isExcluded,descendants:item.includeDescendants}))
-            setExpression(obj);
+            const entries = items.map(item => ({id:item.concept.CONCEPT_ID,exclude:!!item.isExcluded,descendants:!!item.includeDescendants}))
             setLoading(true)
             d3.select('#json-overlay').style('display','none')
             setJsonInput('')
-            navigate(`/${obj.map(o => o.name).join(",")}`)
+            navigate(entriesToPath(entries))
         } catch (error) {
             d3.select('#send-json').style('border','1px solid red')
             console.error("Invalid JSON", error);
@@ -295,13 +296,13 @@ function Header (props) {
 
     // row click, (+) Add and Enter all toggle the concept's selection; concepts already in the set can't be selected
     function selectResult(d) {
-        const rootIds = root ? root.split(',').map(Number) : []
+        const rootIds = parseRoot(root).map(e => e.id)
         if (!rootIds.includes(d.concept_id)) togglePending(d)
     }
 
     // result rows: name on the first line, code · id · vocabulary on the second, and an Add / Selected / In set button
     useEffect(() => {
-        const rootIds = root ? root.split(',').map(Number) : []
+        const rootIds = parseRoot(root).map(e => e.id)
         const pendingIds = pendingConcepts.map(p => p.concept_id)
         const state = d => rootIds.includes(d.concept_id) ? 'in-set' : pendingIds.includes(d.concept_id) ? 'selected' : 'add'
         const btnHtml = {

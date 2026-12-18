@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faArrowLeft, faLessThanEqual } from '@fortawesome/free-solid-svg-icons'
+import { faArrowLeft, faLessThanEqual, faThumbtack } from '@fortawesome/free-solid-svg-icons'
 import { faCaretDown } from '@fortawesome/free-solid-svg-icons'
 import { faCaretUp } from '@fortawesome/free-solid-svg-icons'
 import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
@@ -42,13 +42,24 @@ const CARD_MARGIN = { top: 6, right: 10, bottom: 20 }   // card chart margins (l
 const CONCEPT_CARD_MIN_W = 110
 const CONCEPT_CARD_MAX_W = 260
 const CONCEPT_CARD_TARGET_W = 200   // cards across per column: as many of about this width as fit (at least 2)
-const CONCEPT_CARD_HEADER_H = 22
-const CONCEPT_CARD_MARGIN = { top: 4, right: 12, bottom: 20, left: 12 }   // room for the end year labels
+const CONCEPT_CARD_HEADER_H = 20  // concept cards: the concept's name and code above the chart
+const CONCEPT_CARD_MARGIN = { top: 2, right: 4, bottom: 6, left: 4 }   // concept cards: no year labels, so little margin
+const BAND_CHIP_ROOM = 20 // concept view: room above each band for its rail pill (the band itself hugs its cards)
+const READOUT_H = 18      // concept view: the hovered card's name line under the controls (always kept, so nothing jumps)
 const CONCEPT_COL_GAP = 32       // between hierarchy columns (a divider runs down the middle)
 const CONCEPT_CARD_GAP = 8       // between the cards across in a column (lines of cards are GRID_GAP apart)
 const CONCEPT_HEADER_H = 26      // the sticky row of column headers
-const BAND_PAD = 6               // inside each band, above and below its cards
-const BAND_GAP = 8               // between bands
+const BAND_PAD = 3               // inside each band, above and below its cards
+// concept view, zoomed to fit: every concept as a small area chart, sized so the whole set fits the pane
+const FIT_ASPECT = 0.62          // mini chart height / width
+const FIT_MIN_W = 40             // smallest mini; below this the grid scrolls vertically instead
+const FIT_MAX_W = 200
+const FIT_CARD_GAP = 4           // between minis
+const FIT_GROUP_GAP = 18         // between hierarchies on a line
+const FIT_LABEL_H = 15           // the hierarchy's name above its first mini on each line
+const FIT_LINE_GAP = 6           // between wrapped lines in a band
+const FIT_BAND_GAP = 16          // between magnitude bands
+const FIT_RANGE_W = 56           // room for the shared y range (no magnitude rows), top right
 // group items ({ id, peak }) by size: largest first, an item joins the current group while the group's largest
 // peak is under `ratio` times its own, otherwise it starts a new group. Past MAX_MAGNITUDE_ROWS groups, the smallest are merged
 // into the last one.
@@ -72,6 +83,19 @@ function peakRangeLabel(min, max) {
     const fmt = d3.format('.2~s')
     const lo = fmt(min), hi = fmt(max)
     return lo === hi ? hi : lo + '–' + hi
+}
+
+
+// concept view: pin / unpin a concept (shown on hover, and always on the pinned card); doesn't open the card
+function PinButton({ pinned, onClick }) {
+    return (
+        <span className = {`btn pin-btn ${pinned ? 'on' : ''}`} role = "button" aria-pressed = {pinned}
+            title = {pinned ? 'Unpin' : 'Pin to compare with every graph'}
+            onMouseDown = {e => e.stopPropagation()}
+            onClick = {e => { e.stopPropagation(); onClick() }}>
+            <FontAwesomeIcon icon = {faThumbtack} />
+        </span>
+    )
 }
 
 function GraphSection (props) {
@@ -172,27 +196,64 @@ function GraphSection (props) {
     // each plotted concept's peak over the full year range (stackData holds every year; zooming only changes the extent)
     const conceptPeaks = useMemo(() => new Map(selectedConcepts.map(c => [c.name, d3.max(stackData || [], row => row[c.name] ?? 0) || 0])), [selectedConcepts, stackData])
     const splitBy = splitByPref === 'hierarchy' && hierarchies.length < 2 ? 'combined' : splitByPref
+    // EXPANDED CARD: clicking a card in the hierarchy / concept view shows it as one full-size chart, like Combined
+    // (same axes, hover, zoom and magnitude rows), until Back / Esc. expanded: { kind: 'hierarchy' | 'concept', from
+    // (the split view it came from), root or key, name, code }. It closes when its concepts leave the set, the count
+    // type changes or the split view changes (see the effect below).
+    const [expanded, setExpanded] = useState(null)
+    const expandedView = useMemo(() => {
+        if (!expanded || countType !== 'record' || splitBy !== expanded.from) return null
+        if (expanded.kind === 'hierarchy') {
+            const h = hierarchies.find(h => h.root === expanded.root)
+            return h ? { ...expanded, keys: h.keys } : null
+        }
+        return selectedConcepts.some(c => c.name === expanded.key) ? { ...expanded, keys: [expanded.key] } : null
+    }, [expanded, countType, splitBy, hierarchies, selectedConcepts])
+    useEffect(() => { if (expanded && !expandedView) setExpanded(null) }, [expanded, expandedView])
+    // Esc goes back to the split view
+    const isExpanded = !!expandedView
+    useEffect(() => {
+        if (!isExpanded) return
+        const onKey = e => { if (e.key === 'Escape') setExpanded(null) }
+        window.addEventListener('keydown', onKey)
+        return () => window.removeEventListener('keydown', onKey)
+    }, [isExpanded])
+    // one full-size chart: the Combined view, or an expanded card
+    const singleChart = splitBy === 'combined' || !!expandedView
+    // the concepts that chart plots (an expanded card: just its own)
+    const plotConcepts = useMemo(() => {
+        if (!expandedView) return selectedConcepts
+        const keys = new Set(expandedView.keys)
+        return selectedConcepts.filter(c => keys.has(c.name))
+    }, [expandedView, selectedConcepts])
+    // total line of the single chart: the whole set's, or the expanded hierarchy's own
+    const chartLine = useMemo(() => expandedView?.kind === 'hierarchy' && rootLineFor ? rootLineFor([expandedView.root]) : rootLine,
+        [expandedView, rootLineFor, rootLine])
     // magnitude groups for the current view: hierarchies by their stacked peak, otherwise concepts by their own peak
+    const groupsHierarchies = splitBy === 'hierarchy' && !expandedView
     const magnitudeGroups = useMemo(() => {
-        const items = splitBy === 'hierarchy'
+        const items = groupsHierarchies
             ? hierarchies.map(h => ({ id: h.root, peak: h.peak }))
-            : selectedConcepts.map(c => ({ id: c.name, peak: conceptPeaks.get(c.name) || 0 }))
-        return groupByMagnitude(items, splitBy === 'hierarchy' ? HIERARCHY_MAGNITUDE_RATIO : MAGNITUDE_RATIO)
-    }, [splitBy, hierarchies, selectedConcepts, conceptPeaks])
+            : plotConcepts.map(c => ({ id: c.name, peak: conceptPeaks.get(c.name) || 0 }))
+        return groupByMagnitude(items, groupsHierarchies ? HIERARCHY_MAGNITUDE_RATIO : MAGNITUDE_RATIO)
+    }, [groupsHierarchies, hierarchies, plotConcepts, conceptPeaks])
     const magnitudeAvailable = magnitudeGroups.length > 1
     const magnitudeOn = magnitudePref && magnitudeAvailable
-    // the total descendant line only shows in the combined and hierarchy views without magnitude rows
-    const rootLineAllowed = splitBy === 'hierarchy' || (splitBy === 'combined' && !magnitudeOn)
+    // the total descendant line: the hierarchy view, and the single chart without magnitude rows (an expanded concept
+    // card has no line of its own)
+    const rootLineAllowed = expandedView
+        ? expandedView.kind === 'hierarchy' && !magnitudeOn
+        : splitBy === 'hierarchy' || (splitBy === 'combined' && !magnitudeOn)
     const lineOn = showRootLine && rootLineAllowed
-    // rows of the combined view with magnitude rows on: one stacked chart per magnitude group
+    // rows of the single chart with magnitude rows on: one stacked chart per magnitude group
     const magnitudeRows = useMemo(() => {
-        if (splitBy !== 'combined' || !magnitudeOn) return null
-        const order = selectedConcepts.map(c => c.name)
+        if (!singleChart || !magnitudeOn) return null
+        const order = plotConcepts.map(c => c.name)
         return magnitudeGroups.map((g, i) => {
             const ids = new Set(g.items.map(d => d.id))
             return { id: 'mag-' + i, level: i, keys: order.filter(k => ids.has(k)), chip: peakRangeLabel(g.min, g.peak) }
         })
-    }, [splitBy, magnitudeOn, magnitudeGroups, selectedConcepts])
+    }, [singleChart, magnitudeOn, magnitudeGroups, plotConcepts])
     // HIERARCHY VIEW: one card per root's hierarchy, in root order. Without magnitude rows every card shares one y-axis;
     // with them, each row of similar-sized hierarchies shares one y-axis on the rail at its left.
     // multiplesSize: the room the graph has (set by the record counts effect); card sizes follow from it.
@@ -218,7 +279,7 @@ function GraphSection (props) {
         return () => { observer.disconnect(); window.removeEventListener('resize', onResize); cancelAnimationFrame(frame) }
     }, [])
     const hierarchyGrid = useMemo(() => {
-        if (splitBy !== 'hierarchy' || !multiplesSize) return null
+        if (splitBy !== 'hierarchy' || expandedView || !multiplesSize) return null
         const order = selectedConcepts.map(c => c.name)
         const cardOf = h => {
             const info = getConceptInfo(h.root)
@@ -238,13 +299,14 @@ function GraphSection (props) {
         const totalLines = d3.sum(rows, r => r.lines)
         const cardH = Math.floor(Math.max(CARD_MIN_H, (multiplesSize.h - (totalLines - 1) * GRID_GAP) / Math.max(totalLines, 1)))
         return { rows, cols, cardW, cardH }
-    }, [splitBy, multiplesSize, magnitudeOn, magnitudeGroups, hierarchies, selectedConcepts])
+    }, [splitBy, expandedView, multiplesSize, magnitudeOn, magnitudeGroups, hierarchies, selectedConcepts])
     // CONCEPT VIEW: a column per hierarchy (root order), each concept its own card, 2+ cards across per column (as many as fit).
     // Bands run across the columns: one band without magnitude rows (one shared y-axis), otherwise one per magnitude
     // group of concepts (each with its own y-axis). A band is as tall as its fullest column, so rows line up.
+    // With magnitude rows each band is instead a single line of cards (see MAGNITUDE SPLIT below).
     // Within a column, cards follow the Order by toggle (tree order or peak size).
     const conceptGrid = useMemo(() => {
-        if (splitBy !== 'concept' || !multiplesSize) return null
+        if (splitBy !== 'concept' || expandedView || !multiplesSize) return null
         const order = selectedConcepts.map(c => c.name)
         const info = k => getConceptInfo(k)
         const columns = hierarchies.map(hier => {
@@ -277,13 +339,98 @@ function GraphSection (props) {
         const cardW = Math.floor(Math.min(maxW, Math.max(CONCEPT_CARD_MIN_W,
             (usable - nCols * (across - 1) * CONCEPT_CARD_GAP - (nCols - 1) * CONCEPT_COL_GAP) / (across * nCols))))
         const colW = across * cardW + (across - 1) * CONCEPT_CARD_GAP
+        columns.forEach(col => { col.across = across; col.w = colW })
         bands = bands.filter(b => b.lines > 0)
-        const totalLines = d3.sum(bands, b => b.lines)
-        const avail = multiplesSize.h - CONCEPT_HEADER_H - SCROLLBAR_W - bands.length * 2 * BAND_PAD - (bands.length - 1) * BAND_GAP - (totalLines - bands.length) * GRID_GAP
-        const cardH = Math.floor(Math.max(CARD_MIN_H, avail / Math.max(totalLines, 1)))
-        const innerW = RAIL_W + GRID_GAP + nCols * colW + (nCols - 1) * CONCEPT_COL_GAP
-        return { columns, bands, across, cardW, cardH, colW, innerW }
-    }, [splitBy, multiplesSize, magnitudeOn, magnitudeGroups, hierarchies, selectedConcepts, conceptPeaks, stackOrder])
+        // card height: the pane's height shared by the lines of cards in the layout without magnitude rows (one band
+        // holding every concept), so the cards are the same size with the magnitude split on or off
+        const offLines = d3.max(columns, col => Math.ceil(col.keys.length / across)) || 1
+        const offAvail = multiplesSize.h - CONCEPT_HEADER_H - SCROLLBAR_W - (2 * BAND_PAD + BAND_CHIP_ROOM) - (offLines - 1) * GRID_GAP
+        const cardH = Math.floor(Math.max(CARD_MIN_H, offAvail / offLines))
+        // MAGNITUDE SPLIT: each band is one line of cards, hierarchy after hierarchy. A hierarchy's group is as wide as
+        // its fullest band, so every group starts at the same x in every band (under its header); the grid scrolls
+        // sideways when it's wider than the pane
+        if (magnitudeOn) {
+            bands.forEach(b => { b.lines = 1 })
+            columns.forEach(col => {
+                col.across = Math.max(1, d3.max(bands, b => b.cells.get(col.id).length) || 0)
+                col.w = col.across * cardW + (col.across - 1) * CONCEPT_CARD_GAP
+            })
+        }
+        const innerW = RAIL_W + GRID_GAP + d3.sum(columns, col => col.w) + (nCols - 1) * CONCEPT_COL_GAP
+        return { columns, bands, cardW, cardH, innerW }
+    }, [splitBy, expandedView, multiplesSize, magnitudeOn, magnitudeGroups, hierarchies, selectedConcepts, conceptPeaks, stackOrder])
+
+    // ZOOM TO FIT (concept view): every concept as a small area chart. The hierarchies follow each other along a line
+    // (a gap and the hierarchy's name above its first mini), wrapping as needed; with magnitude rows each band is laid
+    // out the same way under its own pill. The minis get the largest size at which everything fits the pane.
+    const [conceptFit, setConceptFit] = useState(false)
+    useEffect(() => { if (splitBy !== 'concept') setConceptFit(false) }, [splitBy])
+    // PIN (concept view): one concept drawn as a dark line over every other concept's chart, to compare against.
+    // pinMode 'values': on each chart's own axis; 'shape': scaled so its peak matches the chart's own peak.
+    // Cleared when the concept leaves the set or the view leaves Split by concept.
+    const [pinnedKey, setPinnedKey] = useState(null)
+    // the scale follows the magnitude split (values on one shared axis, shape across the rows' axes); the toggle
+    // can still change it
+    const [pinMode, setPinMode] = useState(magnitudeOn ? 'shape' : 'values')
+    useEffect(() => { setPinMode(magnitudeOn ? 'shape' : 'values') }, [magnitudeOn])
+    useEffect(() => {
+        if (pinnedKey === null) return
+        if (splitBy !== 'concept' || !selectedConcepts.some(c => c.name === pinnedKey)) setPinnedKey(null)
+    }, [splitBy, selectedConcepts, pinnedKey])
+    const togglePin = key => setPinnedKey(prev => prev === key ? null : key)
+    const fitGrid = useMemo(() => {
+        if (!conceptFit || !conceptGrid || !multiplesSize) return null
+        const railW = magnitudeOn ? RAIL_W + GRID_GAP : 0
+        const availW = multiplesSize.w - SCROLLBAR_W - railW
+        const availH = multiplesSize.h - 2
+        const layout = cw => {
+            const ch = Math.round(cw * FIT_ASPECT)
+            const cards = [], labels = [], bands = []
+            let top = 0
+            conceptGrid.bands.forEach((band, bi) => {
+                if (bi > 0) top += FIT_BAND_GAP
+                // place the band's minis on lines first; a line gets room for names only when a hierarchy starts on it
+                const lines = [{ items: [], labels: [] }]
+                let x = 0
+                conceptGrid.columns.forEach(col => {
+                    band.cells.get(col.id).forEach((card, i) => {
+                        let gap = x === 0 ? 0 : i === 0 ? FIT_GROUP_GAP : FIT_CARD_GAP
+                        let wrapped = false
+                        if (x > 0 && x + gap + cw > availW) { lines.push({ items: [], labels: [] }); x = 0; gap = 0; wrapped = true }
+                        const line = lines[lines.length - 1]
+                        const cx = x + gap
+                        // the hierarchy's name over its first mini, and again where it carries on onto a new line
+                        if (i === 0 || wrapped) line.labels.push({ id: band.id + '-' + col.id, text: col.name, title: `${col.name} ${col.code}`, x: cx })
+                        line.items.push({ ...card, x: cx })
+                        x = cx + cw
+                    })
+                })
+                const bandTop = top
+                lines.forEach((line, li) => {
+                    if (li > 0) top += FIT_LINE_GAP
+                    const labelH = line.labels.length ? FIT_LABEL_H : 0
+                    line.labels.forEach(l => labels.push({ ...l, y: top, line: band.id + ':' + li }))
+                    line.items.forEach(card => cards.push({ ...card, y: top + labelH }))
+                    top += labelH + ch
+                })
+                bands.push({ id: band.id, level: band.level, chip: band.chip, top: bandTop, h: top - bandTop })
+            })
+            return { cw, ch, cards, labels, bands, h: top }
+        }
+        let best = null
+        for (let cw = FIT_MAX_W; cw >= FIT_MIN_W; cw -= 2) {
+            best = layout(cw)
+            if (best.h <= availH) break
+        }
+        // each hierarchy name runs up to the next one on its line (or the pane's edge)
+        best.labels.forEach(l => {
+            const next = best.labels.filter(o => o.line === l.line && o.x > l.x).map(o => o.x)
+            // without magnitude rows the shared range sits at the top right: the first line's names stop short of it
+            const end = next.length ? Math.min(...next) : availW - (!magnitudeOn && l.y === 0 ? FIT_RANGE_W : 0)
+            l.w = end - l.x - 6
+        })
+        return { ...best, railW, innerW: railW + availW }
+    }, [conceptFit, conceptGrid, multiplesSize, magnitudeOn])
     // Split by toggle: put its slider under the selected option
     const splitOptions = [
         { id: 'combined', label: 'Combined' },
@@ -326,6 +473,10 @@ function GraphSection (props) {
     let zooming = false
     let x1,x2
     let brushMode = 'add'   // age drag: 'add' when it starts on an unselected band, 'remove' on a selected one
+    // selecting every age band: the bands show all selected for a moment, then fade to the 'no filter' state
+    const ALL_AGES_HOLD = 700, ALL_AGES_FADE = 450
+    const allAgesTimer = useRef(null)
+    const [ageFading, setAgeFading] = useState(false)
     let hoverTimeout = null
     let currentTarget = null
     const hoveredPointKey = useRef(null)
@@ -457,13 +608,7 @@ function GraphSection (props) {
         d3.select('#types-layer').selectAll('*').remove()
         d3.select('#y-axis-layer').selectAll('*').remove()
 
-        const sortedData = [...personData].sort((a, b) => {
-            const aSize = a.group.split('-').length
-            const bSize = b.group.split('-').length
-            if (aSize === 1 && bSize > 1) return -1
-            if (aSize > 1 && bSize === 1) return 1
-            return b.person_counts - a.person_counts
-        }).slice(0, 40)
+        const sortedData = upsetGroups
 
         const sortedIndexMap = new Map(sortedData.map((d, i) => [d.group, i]))
         const upsets = sortedData.map(d => [d.group, d.person_counts])
@@ -476,10 +621,12 @@ function GraphSection (props) {
             const intersection = sortedData
                 .filter(d => d.group !== concept && d.group.split('-').includes(concept))
                 .reduce((sum, d) => sum + d.person_counts, 0)
-            const code = getConceptInfo(parseInt(concept.replace(/\D/g, ""))).concept_code
+            const info = getConceptInfo(parseInt(concept.replace(/\D/g, "")))
+            const code = info.concept_code
+            const conceptName = info.concept_name
             const name = parseInt(concept.replace(/\D/g, ""))
             const node = fullTree.allNodes.find(n => n.name === name)
-            return { concept, name, code, node, individual, intersection, total: individual + intersection }
+            return { concept, name, code, conceptName, node, individual, intersection, total: individual + intersection }
         })
         const maxSetTotal = d3.max(setTotals, d => d.total)
 
@@ -497,8 +644,10 @@ function GraphSection (props) {
             svg.remove()
             return width
         }
-        const codes = concepts.map(concept => getConceptInfo(parseInt(concept.replace(/\D/g, ""))).concept_code)
-        const labelWidth = d3.max(codes.map(c => measureTextWidth(c))) + 10
+        // labels: the concept names, as wide as the longest one up to UPSET_LABEL_MAX (longer names end in '…')
+        const UPSET_LABEL_MAX = 130
+        const labelTextWidth = Math.min(d3.max(setTotals.map(d => measureTextWidth(d.conceptName))), UPSET_LABEL_MAX)
+        const labelWidth = labelTextWidth + 10
 
         const margin = {
             top: 40, right: 40, bottom: 50,
@@ -562,6 +711,7 @@ function GraphSection (props) {
             return [
                 {
                     concept: d.concept,
+                    conceptName: d.conceptName,
                     node: d.node,
                     type: 'individual',
                     x: setWidth - individualWidth,
@@ -570,6 +720,7 @@ function GraphSection (props) {
                 },
                 {
                     concept: d.concept,
+                    conceptName: d.conceptName,
                     type: 'intersection',
                     x: setWidth - totalWidth,
                     width: totalWidth - individualWidth,
@@ -601,8 +752,8 @@ function GraphSection (props) {
             })
             // .attr('fill', d => d.type === 'individual' ? d.node.color : 'white')
             .on('mouseover',(e,d)=>{
-                if (d.type === 'individual') showUpsetTooltip('enter',e,d.counts,'Individual counts') 
-                else showUpsetTooltip('enter',e,d.counts,'Intersection counts') 
+                if (d.type === 'individual') showUpsetTooltip('enter',e,d.counts,'Individual counts',d.conceptName)
+                else showUpsetTooltip('enter',e,d.counts,'Intersection counts',d.conceptName)
             })
             .on('mouseout',(e,d)=>{
                 showUpsetTooltip('leave')
@@ -611,14 +762,27 @@ function GraphSection (props) {
         d3.select('#sets-layer').selectAll('.set-label')
             .data(setTotals, d => d.concept)
             .join('text')
-            .classed('set-label num btn', true)
+            .classed('set-label btn', true)
             .attr('x', setWidth + labelWidth)
             .attr('y', d => setYScale(d.concept) + setYScale.bandwidth() / 2)
             .attr('text-anchor', 'end')
             .attr('dominant-baseline', 'middle')
             .attr('font-weight',500)
             .attr('fill','#565867')
-            .text(d => d.code)
+            .text(d => d.conceptName)
+            // too long: cut the name and end it with '…'
+            .each(function (d) {
+                const el = this
+                if (el.getComputedTextLength() <= labelTextWidth) return
+                let lo = 0, hi = d.conceptName.length
+                while (lo < hi) {
+                    const mid = Math.ceil((lo + hi) / 2)
+                    el.textContent = d.conceptName.slice(0, mid).trimEnd() + '…'
+                    if (el.getComputedTextLength() <= labelTextWidth) lo = mid
+                    else hi = mid - 1
+                }
+                el.textContent = d.conceptName.slice(0, lo).trimEnd() + '…'
+            })
             .on('mouseover',(e,d)=>{
                 const el = e.currentTarget
                 clearTimeout(el.__hoverTimeout__)
@@ -1193,12 +1357,16 @@ function GraphSection (props) {
         if (!panels) {
             // ONE CHART
             d3.select('#graph').selectAll('g.graph-panels').remove()
-            const keys = selectedConcepts.map(c => c.name)
+            const keys = plotConcepts.map(c => c.name)
             updateStack(d3.select("#graph-stack"), stackFor(keys), scaleY, "url(#clip)")
-            if (lineOn) updateRootLine(d3.select("#graph-line"), rootLine, scaleY, "url(#clip)", keys)
+            if (lineOn) updateRootLine(d3.select("#graph-line"), chartLine, scaleY, "url(#clip)", keys)
             else d3.select('#graph-line').selectAll('.lines').remove()
             d3.select('#graph').selectAll('g.graph-top-strip').remove()
+            // an expanded concept: the pinned concept over it too
+            const pinHost = d3.select('#graph').selectAll('g.graph-pin').data(expandedView?.kind === 'concept' ? [null] : []).join('g').attr('class', 'graph-pin')
+            if (expandedView?.kind === 'concept') drawPinLine(pinHost, { rollup, scaleX, sy: scaleY, ownKey: expandedView.key })
         } else {
+            d3.select('#graph').selectAll('g.graph-pin').remove()
             // MAGNITUDE ROWS: one chart per group of similar-sized concepts, stacked vertically, each with its own y-axis
             d3.select('#graph').selectAll('g.graph-top-strip').remove()
             d3.select("#graph-stack").selectAll('*').remove()
@@ -1275,21 +1443,50 @@ function GraphSection (props) {
             row.cards.forEach((card, ci) => drawCardChart(card, {
                 rollup, scaleX, sy, w, h, m, yTicks, xTicks, xFormat: d3.format('d'), ownYAxis: !magnitudeOn,
                 line: lineOn ? (lines.get(card.id) || []) : null, annotationData,
+                onHover: year => highlightCard(year === null ? null : card.id),
                 showIcons: ri === 0 && ci < grid.cols,      // annotation icons on the top line of cards only
             }))
         })
+        highlightCard(null)
     }
     // annotations in the visible years, one entry per year ({ year, events }), for the cards
     function cardAnnotationData(inExtent) {
         return Array.from(d3.group(annotations.filter(a => inExtent(a.year)), d => d.year), ([year, events]) => ({ year, events }))
     }
     const CARD_ICON_SIZE = 11
+    // PIN overlay: the pinned concept's line in a chart of another concept (ownKey). 'values': on the chart's axis,
+    // held at its top where it's bigger, with a dashed mark along the top edge there; 'shape': its peak in the visible
+    // years scaled to the chart's own peak (or the axis top when the chart is empty)
+    function drawPinLine(container, { rollup, scaleX, sy, ownKey, mini = false }) {
+        const g = container.selectAll('g.pin-overlay').data([null]).join('g').attr('class', 'pin-overlay').style('pointer-events', 'none')
+        const show = pinnedKey !== null && ownKey !== pinnedKey && extent
+        const inExtent = year => year >= extent[0] && year <= extent[1]
+        const rows = show ? rollup.filter(r => inExtent(r.year)).sort((a, b) => a.year - b.year) : []
+        const top = sy.domain()[1]
+        let k = 1
+        if (show && pinMode === 'shape') {
+            const pinPeak = d3.max(rows, r => r[pinnedKey] ?? 0) || 0
+            const ownPeak = d3.max(rows, r => r[ownKey] ?? 0) || 0
+            k = pinPeak > 0 ? (ownPeak > 0 ? ownPeak : top) / pinPeak : 0
+        }
+        const pts = rows.map(r => [r.year, (r[pinnedKey] ?? 0) * k])
+        const line = d3.line().x(d => scaleX(d[0])).y(d => sy(Math.min(d[1], top)))
+        g.selectAll('path.pin-line').data(show ? [pts] : []).join('path').attr('class', 'pin-line')
+            .attr('stroke-width', mini ? 1 : 1.5).attr('d', line)
+        const cut = d3.line().defined(d => d[1] > top).x(d => scaleX(d[0])).y(() => sy(top) + 1)
+        g.selectAll('path.pin-cut').data(show && pinMode === 'values' && pts.some(d => d[1] > top) ? [pts] : []).join('path')
+            .attr('class', 'pin-cut').attr('d', cut)
+        g.raise()
+    }
     const CARD_ICON_MIN_W = 200    // plot width below which cards leave out the annotation icons
     // one small multiple: card.id names its svg (#card-svg-<id>) and clip path; card.keys are the concepts it stacks.
     // ownYAxis: draw the y-axis inside the card (otherwise it's on the rail); line: total line data, or null for none;
     // showIcons: annotation icons at the top of the dashed lines (the tooltip itself follows the ruler on every card)
-    function drawCardChart(card, { rollup, scaleX, sy, w, h, m, yTicks, xTicks, xFormat, ownYAxis, line, annotationData, showIcons }) {
-        if (w < CARD_ICON_MIN_W) showIcons = false     // narrow cards: icons would crowd; the ruler still opens the tooltip
+    // minimal (concept view): no grid lines, x-axis ticks without labels, no annotation icons (the dashed lines stay),
+    // no year on the ruler and no area tooltips; hovering reports the year to onHover instead (see the readout)
+    // mini (zoom to fit): just the area and its base line; the hover ruler is a solid line with a dot on the value
+    function drawCardChart(card, { rollup, scaleX, sy, w, h, m, yTicks, xTicks, xTickValues, xFormat, ownYAxis, line, annotationData, showIcons, minimal = false, mini = false, onHover = null }) {
+        if (w < CARD_ICON_MIN_W || minimal) showIcons = false     // narrow cards: icons would crowd; the ruler still opens the tooltip
         const svgSel = '#card-svg-' + card.id
         const svg = d3.select(svgSel)
         if (svg.empty()) return
@@ -1311,13 +1508,24 @@ function GraphSection (props) {
             g.append('rect').attr('class', 'card-hit').attr('fill', 'transparent')
             return g
         }).attr('transform', `translate(${m.left},${m.top})`)
+        // mini: a solid ruler with a dot on this concept's value in the ruler's year (placed by attachCardInteractions)
+        const rulerSel = plot.select('.card-ruler')
+        rulerSel.select('.ruler-line').attr('stroke', mini ? '#cfc8ea' : '#a0a0b6').attr('stroke-dasharray', mini ? null : '3,3')
+        rulerSel.selectAll('.ruler-dot').data(mini ? [null] : []).join('circle').attr('class', 'ruler-dot').attr('r', 2.6)
+        const valueAt = year => rollup.find(r => r.year === year)?.[card.key] ?? 0
+        rulerSel.each(function () { this.__dotY = mini ? year => sy(valueAt(year)) : null })   // (not .property: d3 would call the function)
         const clipUrl = `url(#clip-${card.id})`
         plot.select('clipPath rect').attr('width', w).attr('height', h + 1)
-        plot.select('.card-grid').call(d3.axisLeft(sy).tickSize(-w).tickFormat('').ticks(yTicks).tickSizeOuter(0))
+        if (minimal) plot.select('.card-grid').selectAll('*').remove()
+        else plot.select('.card-grid').call(d3.axisLeft(sy).tickSize(-w).tickFormat('').ticks(yTicks).tickSizeOuter(0))
         if (!ownYAxis) plot.select('.card-y').selectAll('*').remove()
         else plot.select('.card-y').call(d3.axisLeft(sy).ticks(yTicks).tickSizeOuter(0).tickFormat(d3.format('~s')))
-        plot.select('.card-x').attr('transform', `translate(0,${h})`)
-            .call(d3.axisBottom(scaleX).tickSize(4).ticks(xTicks).tickFormat(xFormat).tickSizeOuter(0).tickPadding(5))
+        const xAxis = minimal
+            ? d3.axisBottom(scaleX).tickSize(3).tickValues(xTickValues).tickFormat('').tickSizeOuter(0)
+            : d3.axisBottom(scaleX).tickSize(4).ticks(xTicks).tickFormat(xFormat).tickSizeOuter(0).tickPadding(5)
+        if (mini) plot.select('.card-x').selectAll('*').remove()
+        else plot.select('.card-x').attr('transform', `translate(0,${h})`).call(xAxis)
+        plot.select('.card-x .domain').style('display', minimal ? 'none' : null)     // the base line is drawn by .panel-base
         plot.select('.panel-base').attr('x1', 0).attr('x2', w).attr('y1', h).attr('y2', h)
         plot.select('.card-annotations').selectAll('line').data(annotationData, d => d.year).join('line')
             .attr('x1', d => scaleX(d.year)).attr('x2', d => scaleX(d.year)).attr('y1', showIcons ? CARD_ICON_SIZE : 0).attr('y2', h)
@@ -1335,6 +1543,7 @@ function GraphSection (props) {
         updateStack(plot.select('.card-stack'), stackFor(card.keys), sy, clipUrl)
         if (line) updateRootLine(plot.select('.card-line'), line, sy, clipUrl, card.keys)
         else plot.select('.card-line').selectAll('.lines').remove()
+        if (card.key !== undefined) drawPinLine(plot, { rollup, scaleX, sy, ownKey: card.key, mini })
         plot.select('.card-ruler .ruler-line').attr('y1', 0).attr('y2', h)
         // the year sits just right of the ruler line, clear of the annotation icons centred on it
         plot.select('.card-ruler .ruler-label').attr('x', 8).attr('y', 9).attr('text-anchor', 'start')
@@ -1343,7 +1552,18 @@ function GraphSection (props) {
         plot.select('.card-hit').attr('width', w).attr('height', h).lower()
         plot.select('.card-annotations').lower()
         plot.select('.card-annotation-icons').raise()
-        attachCardInteractions(svg, plot, scaleX, w, h, m, annotationData)
+        // minimal cards: the areas don't take the pointer (no tooltips), so the whole card handles hover / click / zoom
+        plot.select('.card-stack').style('pointer-events', minimal ? 'none' : null)
+        attachCardInteractions(svg, plot, scaleX, w, h, m, annotationData, () => expandCard(card), onHover, minimal)
+    }
+    // open a card as one full-size chart (see expanded)
+    function expandCard(card) {
+        d3.selectAll('.card-ruler').style('display', 'none')
+        annotationYearRef.current = null
+        showAnnotationTooltip('leave')
+        setExpanded(card.key !== undefined
+            ? { kind: 'concept', from: 'concept', key: card.key, name: card.name, code: card.code }
+            : { kind: 'hierarchy', from: 'hierarchy', root: card.root, name: card.name, code: card.code })
     }
     // SMALL MULTIPLES (concept view): one single-area card per concept; the y-axes sit on each band's rail, one per
     // line of cards. The cards (and their sizes) are rendered by React from conceptGrid.
@@ -1351,12 +1571,16 @@ function GraphSection (props) {
         const grid = conceptGrid
         if (!grid || !extent || !stackData) return
         const rollup = stackData
-        const svgW = grid.cardW - 2, svgH = grid.cardH - CONCEPT_CARD_HEADER_H - 2     // inside the card's 1px border
+        const svgW = grid.cardW - 2, svgH = grid.cardH - CONCEPT_CARD_HEADER_H - 2     // inside the card's 1px border, under its header
         const m = CONCEPT_CARD_MARGIN
         const w = Math.max(10, svgW - m.left - m.right), h = Math.max(10, svgH - m.top - m.bottom)
         const yTicks = yTickCount(h)
-        const xTicks = Math.max(1, Math.min(extent[1] - extent[0], Math.round(w / 40)))   // never more ticks than years (no half years)
-        const xFormat = d => "'" + String(d).slice(-2)           // '90 '00 '10 '20
+        // x ticks (no labels): every decade over long ranges, closer when zoomed in, never more than one a year
+        // and never closer than ~8px
+        const span = extent[1] - extent[0]
+        const minStep = span >= 20 ? 10 : span >= 10 ? 5 : span >= 4 ? 2 : 1
+        const step = [1, 2, 5, 10, 20, 50].find(st => st >= minStep && w / (span / st) >= 8) || 50
+        const xTickValues = d3.range(Math.ceil(extent[0] / step) * step, extent[1] + 1, step)
         const scaleX = d3.scaleLinear().domain(extent).range([0, w])
         const inExtent = year => year >= extent[0] && year <= extent[1]
         const visible = rollup.filter(row => inExtent(row.year))
@@ -1365,21 +1589,82 @@ function GraphSection (props) {
         const sharedMax = d3.max(grid.bands.flatMap(bandKeys), conceptMax) || 1
         const annotationData = cardAnnotationData(inExtent)
 
-        grid.bands.forEach((band, bi) => {
+        grid.bands.forEach(band => {
             const max = magnitudeOn ? (d3.max(bandKeys(band), conceptMax) || 1) : sharedMax
             const sy = d3.scaleLinear().domain([0, max]).nice(yTicks).range([h, 0])
             d3.select('#rail-' + band.id).selectAll('g.rail-axis').data(d3.range(band.lines)).join('g')
                 .attr('class', 'rail-axis axis num')
                 .attr('transform', i => `translate(${RAIL_W - 4},${BAND_PAD + i * (grid.cardH + GRID_GAP) + 1 + CONCEPT_CARD_HEADER_H + m.top})`)
                 .call(g => g.each(function () { d3.select(this).call(d3.axisLeft(sy).ticks(yTicks).tickSizeOuter(0).tickFormat(d3.format('~s'))) }))
-            grid.columns.forEach(col => band.cells.get(col.id).forEach((card, ci) => drawCardChart(card, {
-                rollup, scaleX, sy, w, h, m, yTicks, xTicks, xFormat, ownYAxis: false, line: null, annotationData,
-                showIcons: bi === 0 && ci < grid.across,   // annotation icons on the top line of cards only
+            grid.columns.forEach(col => band.cells.get(col.id).forEach(card => drawCardChart(card, {
+                rollup, scaleX, sy, w, h, m, yTicks, xTickValues, ownYAxis: false, line: null, annotationData,
+                minimal: true, onHover: year => {
+                    setConceptReadout(year === null ? null : card, year, rollup)
+                    highlightCard(year === null ? null : card.id)
+                },
             })))
         })
+        setConceptReadout(null)
+        highlightCard(null)
+    }
+    // ZOOM TO FIT: draw the minis (laid out by fitGrid); one y-axis per band (magnitude rows) or for the whole set,
+    // its range shown under the band's pill
+    function drawFitGrid() {
+        const grid = fitGrid
+        if (!grid || !extent || !stackData) return
+        const rollup = stackData
+        const m = { top: 4, right: 1, bottom: 1, left: 1 }
+        const w = Math.max(10, grid.cw - 2 - m.left - m.right), h = Math.max(8, grid.ch - 2 - m.top - m.bottom)
+        const scaleX = d3.scaleLinear().domain(extent).range([0, w])
+        const inExtent = year => year >= extent[0] && year <= extent[1]
+        const visible = rollup.filter(row => inExtent(row.year))
+        const conceptMax = k => d3.max(visible, row => row[k] ?? 0) || 0
+        const bandKeys = band => conceptGrid.columns.flatMap(col => band.cells.get(col.id).map(c => c.key))
+        const sharedMax = d3.max(conceptGrid.bands.flatMap(bandKeys), conceptMax) || 1
+        conceptGrid.bands.forEach(band => {
+            const sy = d3.scaleLinear().domain([0, magnitudeOn ? (d3.max(bandKeys(band), conceptMax) || 1) : sharedMax]).nice(3).range([h, 0])
+            d3.select('#fit-range-' + band.id).text('0–' + d3.format('~s')(sy.domain()[1]))
+            conceptGrid.columns.forEach(col => band.cells.get(col.id).forEach(card => drawCardChart(card, {
+                rollup, scaleX, sy, w, h, m, yTicks: 3, xTickValues: [], ownYAxis: false, line: null, annotationData: [],
+                minimal: true, mini: true, onHover: year => {
+                    setConceptReadout(year === null ? null : card, year, rollup)
+                    highlightCard(year === null ? null : card.id)
+                },
+            })))
+        })
+        setConceptReadout(null)
+        highlightCard(null)
+    }
+    // hierarchy / concept view: while a card is hovered, the other cards' areas (and total lines) fade
+    // (CSS: #graph-multiples.hovering)
+    function highlightCard(id) {
+        d3.select('#graph-multiples').classed('hovering', id !== null)
+        d3.selectAll('#graph-multiples .graph-card.active').classed('active', false)
+        if (id !== null) d3.select(document.getElementById('card-svg-' + id)?.parentNode).classed('active', true)
+    }
+    // concept view: the hovered card's name and code, and its count in the ruler's year, on the line under the controls
+    // (filled here, not by React, so hovering doesn't re-render the grid)
+    function setConceptReadout(card, year = null, rollup = null) {
+        const el = d3.select('#cg-readout')
+        if (el.empty()) return
+        el.selectAll('*').remove()
+        if (!card) {
+            el.append('span').attr('class', 'cg-readout-hint').text('Hover a graph for its name')
+            return
+        }
+        el.append('span').attr('class', 'graph-card-name').text(card.name)
+        el.append('span').attr('class', 'graph-card-code num').text(card.code)
+        if (year !== null && rollup) {
+            const row = rollup.find(r => r.year === year)
+            el.append('span').attr('class', 'cg-readout-value num').text(`${year}: ${d3.format(",")(row?.[card.key] ?? 0)}`)
+            if (pinnedKey !== null && card.key !== pinnedKey) {
+                el.append('span').attr('class', 'cg-readout-pin').text(getConceptInfo(pinnedKey)?.concept_name ?? String(pinnedKey))
+                el.append('span').attr('class', 'cg-readout-value num').text(d3.format(",")(row?.[pinnedKey] ?? 0))
+            }
+        }
     }
     // ruler synced across every card, and drag-to-zoom / double-click reset from any card
-    function attachCardInteractions(svg, plot, scaleX, w, h, m, annotationData = []) {
+    function attachCardInteractions(svg, plot, scaleX, w, h, m, annotationData = [], onExpand = null, onHover = null, minimal = false) {
         const plotX = e => Math.max(0, Math.min(w, d3.pointer(e, plot.node())[0]))
         const yearAt = x => Math.max(extent[0], Math.min(extent[1], Math.round(scaleX.invert(x))))
         // the annotation tooltip opens when the ruler is on an annotation year, next to the hovered card's ruler
@@ -1393,15 +1678,20 @@ function GraphSection (props) {
         }
         const showRuler = year => {
             d3.selectAll('.card-ruler').style('display', null).attr('transform', `translate(${scaleX(year)},0)`)
+            // minis: each one's dot on its own value in that year
+            d3.selectAll('.card-ruler').each(function () { if (typeof this.__dotY === 'function') d3.select(this).select('.ruler-dot').attr('cy', this.__dotY(year)) })
             d3.selectAll('.card-ruler .ruler-label').text('')
-            plot.select('.card-ruler .ruler-label').text(year)    // the year only on the card under the pointer
+            if (!minimal) plot.select('.card-ruler .ruler-label').text(year)    // the year only on the card under the pointer
             showAnnotation(year)
+            if (onHover) onHover(year)
         }
         const hideRulers = () => {
             d3.selectAll('.card-ruler').style('display', 'none')
             showAnnotation(null)
+            if (onHover) onHover(null)
         }
         let start = null
+        let downAt = null      // where the press started (client x), to tell a click from a drag
         const finish = e => {
             if (start === null) return
             const end = plotX(e)
@@ -1425,13 +1715,20 @@ function GraphSection (props) {
         })
         .on('mouseleave.ruler', hideRulers)
         .on('mousedown', e => {
+            downAt = e.clientX
             start = plotX(e)
             plot.select('.card-zoom').remove()
             plot.append('rect').attr('class', 'card-zoom').style('pointer-events', 'none')
                 .attr('x', start).attr('y', 0).attr('width', 1).attr('height', h)
             d3.select(window).on('mouseup.cardzoom', finish)
         })
-        .on('dblclick', resetZoom)
+        // a click (no drag) opens the card full size; double-click resets the zoom only on the single chart
+        .on('click', e => {
+            const moved = downAt === null || Math.abs(e.clientX - downAt) > 3
+            downAt = null
+            if (!moved && onExpand) onExpand()
+        })
+        .on('dblclick', null)
     }
     function drawHistogram(data, scaleX, scaleY, concepts) {
         const graph = d3.select("#histogram .chart-content");
@@ -1734,8 +2031,10 @@ function GraphSection (props) {
         ruler.raise()
     }
     // show upset tooltip
-    function showUpsetTooltip(mode,event=null,value=null,name=null) {
+    function showUpsetTooltip(mode,event=null,value=null,name=null,conceptName=null) {
         if (mode === 'enter') {
+            // the concept's name above the count type (cut with '…' by CSS when long)
+            d3.select('#upset-concept').text(conceptName ?? '').style('display', conceptName ? null : 'none')
             d3.select('#upset-value').html(value)
             d3.select('#upset-name').html(name)
             d3.select("#upset-tooltip")
@@ -1995,9 +2294,13 @@ function GraphSection (props) {
         const visibleRows = type === 'graph' ? rollup.filter(row => inExtent(row.year)) : rollup
         if (type === 'graph') {
             // x and y scales
-            let maxRollup = d3.max(visibleRows, obj => Object.entries(obj).reduce((sum, [key, val]) => key !== 'year' ? sum + val : sum, 0))
-            let maxRootLine = d3.max(rootLine.filter(d => inExtent(d[0])), d => d[1])
+            const plotKeys = plotConcepts.map(c => c.name)
+            let maxRollup = d3.max(visibleRows, row => d3.sum(plotKeys, k => row[k] ?? 0))
+            let maxRootLine = d3.max(chartLine.filter(d => inExtent(d[0])), d => d[1])
             maxY = visibleRows.length > 0 ? lineOn ? Math.max(maxRollup || 0, maxRootLine || 0) : maxRollup : maxRootLine
+            // an expanded concept with a pin in values mode: the axis takes in the pinned line too
+            if (expandedView?.kind === 'concept' && pinnedKey !== null && pinnedKey !== expandedView.key && pinMode === 'values')
+                maxY = Math.max(maxY || 0, d3.max(visibleRows, row => row[pinnedKey] ?? 0) || 0)
         }
         if (type === 'plot') {
             const values = rollup.map(d => d.person_counts / d.observed_persons_counts)
@@ -2138,6 +2441,11 @@ function GraphSection (props) {
                 d3.select('#btn-' + id).classed('bandHover', true)
                 // pie: draw the hovered slice on top so its whole outline shows
                 if (type === 'gender') { const arc = document.getElementById('geometry-' + id); if (arc) d3.select(arc.parentNode).raise() }
+                // sex is one choice at a time: hovering the other sex also previews the selected one turning off
+                if (type === 'gender' && !on) graphFilter.gender.filter(g => g !== id && g !== -1).forEach(g => {
+                    d3.select('#geometry-' + g).classed('vizHoverInactive', true)
+                    d3.select('#btn-' + g).classed('bandPreviewOff', true)
+                })
             } else {
                 if (d3.select('#geometry-' + id).classed('vizActive')) {
                     d3.select('#geometry-' + id).classed('vizHoverInactive',true)
@@ -2151,6 +2459,10 @@ function GraphSection (props) {
             if (type === 'age' || type === 'gender') {
                 d3.select('#geometry-' + id).classed('vizHoverInactive',false).classed('vizHoverActive',false)
                 d3.select('#btn-' + id).classed('bandHover', false)
+                if (type === 'gender') {
+                    d3.select('#gender-svg').selectAll('.arc-path').classed('vizHoverInactive', false)
+                    d3.select('#gender-labels').selectAll('.band').classed('bandPreviewOff', false)
+                }
                 // pie: put the selected slices back on top so their outline isn't covered again
                 if (type === 'gender') d3.select('#gender-svg').selectAll('.arc').filter(d => graphFilter.gender.includes(d.data.id)).raise()
             } else {
@@ -2159,23 +2471,41 @@ function GraphSection (props) {
             }
         }
     }
+    // CROSS-FILTERING: each filter value has 'sum' (the records / persons the OTHER groups' selections keep) and
+    // 'total' (no selections). Age bars and visit types show the sum on the unfiltered scale (so a selection elsewhere
+    // shrinks them); sex pie slices keep their unfiltered angles and shrink
+    // toward the centre to their filtered share. Everything animates
+    const totalOf = d => d.total ?? d.sum
+    const filterOn = g => !graphFilter[g].includes(-1)
+    const crossOn = g => ['gender', 'age', 'source'].some(k => k !== g && filterOn(k))
+    const fillOf = (d, g) => crossOn(g) && totalOf(d) > 0 ? Math.min(d.sum / totalOf(d), 1) : 1
     // select filter
     function filterSelect(id,type) {
         let all = []
         let filtered = []
         let curr = graphFilter[type]
-        // age / sex: nothing is selected while the filter is off ([-1]); clicking selects a band,
-        // clicking it again deselects it, and deselecting the last one turns the filter off
-        if (type === 'age' || type === 'gender') {
+        // sex: one choice at a time (both would be the same as no filter). Clicking a sex selects only it, clicking the
+        // selected one again turns the filter off ([-1])
+        if (type === 'gender') {
+            filtered = curr.includes(id) ? [-1] : [id]
+            setGraphFilter(prev => ({...prev, gender: filtered}))
+            return
+        }
+        // age: nothing is selected while the filter is off ([-1]); clicking selects a band, clicking it again deselects
+        // it. Deselecting the last band, or selecting every band, turns the filter off
+        if (type === 'age') {
+            const holding = cancelAllAges()   // every band showing selected (about to fade): treat them all as selected
+            if (holding) curr = filterData.age.map(d => d.id)
             if (curr.includes(-1)) filtered = [id]
             else if (curr.includes(id)) filtered = curr.filter(d => d !== id)
             else filtered = [...curr, id]
+            if (filtered.length >= filterData.age.length) return selectAllAges()
             if (filtered.length === 0) filtered = [-1]
-            setGraphFilter(prev => ({...prev, [type]: filtered}))
+            setGraphFilter(prev => ({...prev, age: filtered}))
             return
         }
         if (type === 'age') all = filterData.age.map(d => d.id)
-        if (type === 'source') all = filterData.source.map(obj => obj.codes).flat().filter(s => s.sum > 0).map(s => s.id)
+        if (type === 'source') all = filterData.source.map(obj => obj.codes).flat().filter(s => totalOf(s) > 0).map(s => s.id)
         if (type === 'gender') all = filterData.gender.map(d => d.id)
         if (curr.includes(-1)) filtered = all.filter(d => d !== id)  
         else {
@@ -2192,14 +2522,34 @@ function GraphSection (props) {
         }
     }
     // age filter brushing: dragging adds the range (or removes it, when the drag starts on a selected band)
-    const ageSelected = () => graphFilter.age.includes(-1) ? [] : graphFilter.age
+    const ageSelected = () => allAgesTimer.current ? filterData.age.map(d => d.id)
+        : graphFilter.age.includes(-1) ? [] : graphFilter.age
+    // the ages a drag leaves selected ([] = none; every band = all of them)
     function brushedAges(ids) {
         const current = ageSelected()
-        const ages = brushMode === 'add'
+        return brushMode === 'add'
             ? [...new Set([...current, ...ids])]
             : current.filter(a => !ids.includes(a))
-        return ages.length === 0 ? [-1] : ages
     }
+    // stop a pending all-ages fade; true if one was pending
+    function cancelAllAges() {
+        if (!allAgesTimer.current) return false
+        clearTimeout(allAgesTimer.current)
+        allAgesTimer.current = null
+        return true
+    }
+    // every age band selected = no age filter: show them all selected, then after a pause fade to the 'no filter' state
+    function selectAllAges() {
+        cancelAllAges()
+        filterData.age.forEach(d => paintAge(d.id, true))
+        allAgesTimer.current = setTimeout(() => {
+            allAgesTimer.current = null
+            setAgeFading(true)
+            setGraphFilter(prev => ({...prev, age: [-1]}))
+            setTimeout(() => setAgeFading(false), ALL_AGES_FADE + 50)
+        }, ALL_AGES_HOLD)
+    }
+    useEffect(() => () => clearTimeout(allAgesTimer.current), [])
     // age band under an x position (clamped to the first / last band)
     function ageAt(x) {
         const ids = filterData.age.map(d => d.id)
@@ -2235,7 +2585,13 @@ function GraphSection (props) {
         if (mode === 'up') {
             // a drag within one band is a plain click (handled by the band's click handler)
             if (brushing && x2 !== undefined && ageAt(x1) !== ageAt(x2)) {
-                const result = brushedAges(ageRange(x1, x2))
+                const ages = brushedAges(ageRange(x1, x2))
+                if (ages.length >= filterData.age.length) {
+                    brushing = false
+                    return selectAllAges()
+                }
+                cancelAllAges()
+                const result = ages.length === 0 ? [-1] : ages
                 const changed = result.length !== graphFilter.age.length || result.some(a => !graphFilter.age.includes(a))
                 if (changed) setGraphFilter(prev => ({ ...prev, age: result }))
             }
@@ -2336,7 +2692,7 @@ function GraphSection (props) {
 
         d3.select('#graph-labels')
             .style('max-height', body + 'px')
-            .style('overflow-y', labelsOpen ? 'scroll' : 'hidden')
+            .style('overflow-y', labelsOpen ? 'auto' : 'hidden')
             .style('border-bottom-width', labelsOpen ? '1.5px' : '0px')
             // collapsed: no vertical padding either, so no part of the labels shows (just the handle)
             .style('padding-top', labelsOpen ? null : '0px')
@@ -2392,9 +2748,16 @@ function GraphSection (props) {
 
     const countGroup = t => t === 'person' || t === 'prevalence' ? 'person' : t === 'record' || t === 'measurement' ? 'record' : t 
 
+    // the graph filters become dropdowns when the sidebar is expanded (button), or dragged open so far that the graph
+    // pane is at most COMPACT_FILTERS_AT of the window (the drag allows 40%–60%)
+    const COMPACT_FILTERS_AT = 0.45
+    // the same narrow pane puts the chart controls (Group by ... Total Counts) on two rows
+    const [narrowHeader, setNarrowHeader] = useState(false)
+    // the charts re-measure the room under the controls row when it changes height
+    useEffect(() => { setLayoutTick(t => t + 1) }, [narrowHeader])
     const isCompact = () => {
         const w = document.getElementById('graph-section')?.clientWidth ?? 0
-        return w < window.innerWidth * 0.4 || graphSectionWidth === '40vw'
+        return w <= window.innerWidth * COMPACT_FILTERS_AT || graphSectionWidth === '40vw'
     }
 
     function sizeDropdownHeaders() {
@@ -2423,6 +2786,7 @@ function GraphSection (props) {
         if (!document.getElementById('graph-filters')) return
         const compact = isCompact()
         const collapsed = compact || !openFilters
+        setNarrowHeader(compact)
 
         d3.select('#graph-filters').style('display', 'flex')
         d3.selectAll('#gender-viz, #age-viz, #source-viz').style('display', collapsed ? 'none' : 'flex')
@@ -2465,7 +2829,23 @@ function GraphSection (props) {
     useEffect(() => {
         applyFilterLayout()
         window.addEventListener('resize', applyFilterLayout)
-        return () => window.removeEventListener('resize', applyFilterLayout)
+        // dragging the sidebar: switch between filters and dropdowns as the graph pane crosses the threshold
+        const pane = document.getElementById('graph-section')
+        let compact = isCompact(), frame = null
+        const observer = pane && new ResizeObserver(() => {
+            cancelAnimationFrame(frame)
+            frame = requestAnimationFrame(() => {
+                if (isCompact() === compact) return
+                compact = isCompact()
+                applyFilterLayout()
+            })
+        })
+        if (pane) observer.observe(pane)
+        return () => {
+            window.removeEventListener('resize', applyFilterLayout)
+            observer?.disconnect()
+            cancelAnimationFrame(frame)
+        }
     }, [openFilters, graphSectionWidth, filterData])
 
     // re-measure once the Visit type title has re-rendered with a new selection
@@ -2541,7 +2921,11 @@ function GraphSection (props) {
                     .attr("height", height)
                     .append('g')
                     .attr("transform", `translate(${width/2}, ${height/2 - piMargin}) rotate(180)`) 
-                const pieData = d3.pie().value(d => d.sum).sort(null)(filterData.gender)
+                const pieData = d3.pie().value(d => totalOf(d)).sort(null)(filterData.gender)
+                // each slice's radius: its filtered share of the area (sqrt), full when nothing else is selected
+                const sliceR = d => radius * Math.sqrt(fillOf(d.data, 'gender'))
+                const sliceArc = a => a.endAngle === a.startAngle ? null : d3.arc().innerRadius(0).outerRadius(a.r)(a)
+
                 const arcGenerator = d3.arc()
                     .innerRadius(0)
                     .outerRadius(radius)
@@ -2571,7 +2955,9 @@ function GraphSection (props) {
                             .classed('vizInactive', d => !graphFilter.gender.includes(d.data.id))
                             .classed('vizActive', d => graphFilter.gender.includes(d.data.id))
                             .attr('id', d => 'geometry-'+d.data.id)
-                            .attr("d", d => d.endAngle === d.startAngle ? null : arcGenerator(d))
+                            .classed('cross', crossOn('gender'))
+                            .attr("d", d => sliceArc({ ...d, r: sliceR(d) }))
+                            .each(function (d) { this._current = { startAngle: d.startAngle, endAngle: d.endAngle, r: sliceR(d) } })
                             .on("mouseover", (e,d) => filterHover(d.data.id, "enter",'gender'))
                             .on("mouseout", (e,d) => filterHover(d.data.id, "leave",'gender'))
                             .on("click", (e,d) => filterSelect(d.data.id, "gender"))
@@ -2590,13 +2976,20 @@ function GraphSection (props) {
                             .attr("transform", `translate(${width/2}, ${height/2 - piMargin})`)
                     },update=>{
                         update.select('.arc-path')
+                            .classed('cross', crossOn('gender'))
                             .classed('vizInactive', d => !graphFilter.gender.includes(d.data.id))
                             .classed('vizActive', d => graphFilter.gender.includes(d.data.id))
                             .on("mouseover", (e,d) => filterHover(d.data.id, "enter",'gender'))
                             .on("mouseout", (e,d) => filterHover(d.data.id, "leave",'gender'))
                             .on("click", (e,d) => filterSelect(d.data.id, "gender"))
+                            // animate the slice angles from where they were (string tweening would distort the arcs)
                             .transition()
-                            .attr("d", d => d.endAngle === d.startAngle ? null : arcGenerator(d))
+                            .attrTween("d", function (d) {
+                                const to = { startAngle: d.startAngle, endAngle: d.endAngle, r: sliceR(d) }
+                                const i = d3.interpolate(this._current ?? to, to)
+                                this._current = to
+                                return t => sliceArc(i(t)) ?? ''
+                            })
                             // .style('fill', d => graphFilter.gender.includes(-1) && d.data.id === maxGender ? '#c9c9d5' : 'color-mix(in srgb, #c9c9d5, white 20%)')
                         update.select('.arc-text')
                             // .classed('labelActive', (d) => graphFilter.gender.includes(d.data.id) || graphFilter.gender.includes(-1) ? true : false)
@@ -2613,7 +3006,7 @@ function GraphSection (props) {
                 // count labels (age bars, sex pie): no filter -> highest / lowest age and the larger sex almost full, the rest faded;
                 // filter on -> selected values full (medium weight), everything else faded equally
                 const ageExtent = d3.extent(filterData.age.map(d => d.sum))
-                const scaleHeight = d3.scaleLinear().domain([0,ageExtent[1]]).range([0,30])
+                const scaleHeight = d3.scaleLinear().domain([0,d3.max(filterData.age, totalOf)]).range([0,30])
                 d3.select('#age-labels').selectAll('.age').data(filterData.age, d => d.id)
                     .join(enter => {
                         enter.append('div')
@@ -2683,17 +3076,19 @@ function GraphSection (props) {
                 // const scaleWidth = d3.scaleLinear().domain([0,d3.extent(categorySums)[1]]).range([5,sourceWidth])
                 const filteredSources = filterData.source
                     .map(obj => {
-                        const codes = obj.codes.filter(c => c.sum !== 0)
-                        return { ...obj, codes, total: d3.sum(codes, c => c.sum) }
+                        const codes = obj.codes.filter(c => totalOf(c) !== 0)
+                        return { ...obj, codes, total: d3.sum(codes, totalOf) }
                     })
                     .filter(obj => obj.codes.length > 0)
                     .sort((a, b) => d3.descending(a.total, b.total))   
 
                 const allFiltered = filteredSources.map(d => d.codes).flat().map(d => d.id)
+                // widths: the filtered numbers on the unfiltered scale (the largest category's total fills the width),
+                // so a selection in another group visibly shrinks them, like the age bars
                 const categorySums = filteredSources.map(obj => obj.total)
-                const maxCategorySum = d3.max(categorySums)
+                const maxCategorySum = d3.max(categorySums) || 0
                 const minCategorySum = d3.min(categorySums)
-                const scaleWidth = d3.scaleLinear().domain([0, maxCategorySum]).range([5, 100])
+                const scaleWidth = d3.scaleLinear().domain([0, maxCategorySum || 1]).range([5, 100])
                 d3.select('#dropdown-sources').selectAll('.source-section').data(filteredSources, d => d.key)
                     .join(enter => {
                         const category = enter.append('div')
@@ -2716,13 +3111,13 @@ function GraphSection (props) {
                             .join(enter => {
                                 const container = enter.append('div')
                                     .classed('source flex',true)  
-                                    .style('opacity', d => d.sum > 0 ? 1 : 0.2) 
-                                    .style('pointer-events', d => d.sum > 0 ? 'all' : 'none')
+                                    .style('opacity', d => totalOf(d) > 0 ? 1 : 0.2) 
+                                    .style('pointer-events', d => totalOf(d) > 0 ? 'all' : 'none')
                                 container.append('div') 
                                     .classed('source-check-box checkBox',true)
                                     .each(function () { d3.select(this).append('i').classed('fa-solid fa-check', true) })
                                     .attr('id', d => 'check-box-'+d.id)
-                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0))
+                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0))
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
@@ -2730,22 +3125,22 @@ function GraphSection (props) {
                                 container.append('p')
                                     .classed('source-p btn',true)
                                     .attr('id', d => 'source-'+d.id)
-                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
+                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? 500 : 400)
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)    
                             },update => {
                                 update 
-                                    .style('opacity', d => d.sum > 0 ? 1 : 0.2) 
-                                    .style('pointer-events', d => d.sum > 0 ? 'all' : 'none')
+                                    .style('opacity', d => totalOf(d) > 0 ? 1 : 0.2) 
+                                    .style('pointer-events', d => totalOf(d) > 0 ? 'all' : 'none')
                                 update.select('.source-check-box')
-                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0))
+                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0))
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
                                     })
                                 update.select('.source-p')
-                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
+                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? 500 : 400)
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)
                             })      
                     },update => {
@@ -2758,13 +3153,13 @@ function GraphSection (props) {
                             .join(enter => {
                                 const container = enter.append('div')
                                     .classed('source flex',true)  
-                                    .style('opacity', d => d.sum > 0 ? 1 : 0.2) 
-                                    .style('pointer-events', d => d.sum > 0 ? 'all' : 'none')
+                                    .style('opacity', d => totalOf(d) > 0 ? 1 : 0.2) 
+                                    .style('pointer-events', d => totalOf(d) > 0 ? 'all' : 'none')
                                 container.append('div') 
                                     .classed('source-check-box checkBox',true)
                                     .each(function () { d3.select(this).append('i').classed('fa-solid fa-check', true) })
                                     .attr('id', d => 'check-box-'+d.id)
-                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0))
+                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0))
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
@@ -2772,22 +3167,22 @@ function GraphSection (props) {
                                 container.append('p')
                                     .classed('source-p btn',true)
                                     .attr('id', d => 'source-'+d.id)
-                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
+                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? 500 : 400)
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)    
                             },update => {
                                 update 
-                                    .style('opacity', d => d.sum > 0 ? 1 : 0.2) 
-                                    .style('pointer-events', d => d.sum > 0 ? 'all' : 'none')
+                                    .style('opacity', d => totalOf(d) > 0 ? 1 : 0.2) 
+                                    .style('pointer-events', d => totalOf(d) > 0 ? 'all' : 'none')
                                 update.select('.source-check-box')
-                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0))
+                                    .classed('checked', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0))
                                     .on('click', (e,d) => {
                                         e.stopPropagation()
                                         filterSelect(d.id,'source')
                                     })
                                 update.select('.source-p')
-                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? 500 : 400)
-                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && d.sum > 0)? '#1d1d23' : '#565867')
+                                    .style('font-weight', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? 500 : 400)
+                                    .style('color', d => graphFilter.source.includes(d.id) || (graphFilter.source.includes(-1) && totalOf(d) > 0)? '#1d1d23' : '#565867')
                                     .html(d => d.code)
                             })      
                     })
@@ -2923,8 +3318,8 @@ function GraphSection (props) {
                     })
                 sourceViz.selectAll('.category')
                     .sort((a, b) => d3.descending(a.total, b.total))
+                sourceViz.selectAll('.source-overflow').remove()
 
-                
                 const axis = sourceViz.selectAll('.source-axis')
                     .data(maxCategorySum > 0 ? [maxCategorySum] : [])
                     .join(enter => {
@@ -2945,7 +3340,7 @@ function GraphSection (props) {
                     .style('height', '4px')
                     .style('border-right', '1px solid #c9c9d5')
 
-                const sourceSelections = !graphFilter.source.includes(-1) && !allSources.filter(s => s.sum > 0).map(s => s.id).every(id => graphFilter.source.includes(id)) ? graphFilter.source.map(id => allSources.find(d => d.id === id).code) : ['All']
+                const sourceSelections = !graphFilter.source.includes(-1) && !allSources.filter(s => totalOf(s) > 0).map(s => s.id).every(id => graphFilter.source.includes(id)) ? graphFilter.source.map(id => allSources.find(d => d.id === id).code) : ['All']
                 d3.select('#header-sources').classed('dropdownHeader-flexPadding',!sourceSelections.includes('All') ? true : false)
                 const selections = d3.select('#source-selections')
                     .selectAll('.source-selection')
@@ -3059,7 +3454,7 @@ function GraphSection (props) {
                 const innerHeight = outerHeight - chartMargin.top - chartMargin.bottom
 
                 // small multiples: hand the room over to the card grid (React lays it out, drawHierarchyGrid draws it)
-                if (splitBy !== 'combined') {
+                if (!singleChart) {
                     // from under the controls row to the bottom of the graph pane (#graph-container itself can stop short
                     // of it; the single chart just overflows it)
                     const rl = document.getElementById('rootline-container')
@@ -3088,14 +3483,15 @@ function GraphSection (props) {
                 drawAxisLabels(innerWidth, innerHeight, chartMargin, "Year", "Record counts")
             } 
         }
-    }, [countType,extent,stackData,graphSectionWidth,openFilters,showRootLine,labelsOpen,stackOrder,magnitudeRows,lineOn,splitBy,layoutTick])
+    }, [countType,extent,stackData,graphSectionWidth,openFilters,showRootLine,labelsOpen,stackOrder,magnitudeRows,lineOn,splitBy,layoutTick,plotConcepts,chartLine,singleChart,pinnedKey,pinMode])
 
     // HIERARCHY / CONCEPT VIEWS: draw the cards once React has laid them out
     useEffect(() => {
         if (countType !== 'record') return
         if (hierarchyGrid) drawHierarchyGrid()
-        if (conceptGrid) drawConceptGrid()
-    }, [countType,hierarchyGrid,conceptGrid,extent,stackData,lineOn,stackOrder,annotations])
+        if (fitGrid) drawFitGrid()
+        else if (conceptGrid) drawConceptGrid()
+    }, [countType,hierarchyGrid,conceptGrid,fitGrid,extent,stackData,lineOn,stackOrder,annotations,pinnedKey,pinMode])
 
     // PERSON COUNTS
     useEffect(() => {
@@ -3118,6 +3514,9 @@ function GraphSection (props) {
 
     // PREVALENCE / INCIDENCE 
     useEffect(() => {
+        // the data is fetched only after the count type is picked: other changes (layout, hover) can re-run this first
+        const plotData = countType === 'prevalence' ? prevalenceData : countType === 'incidence' ? incidenceData : null
+        if (!Array.isArray(plotData)) return
         if (countType === 'prevalence' || countType === 'incidence') {
             const chartMargin = { top: 0, right: 0, bottom: 60, left: 50 }
             const fullHeight = document.getElementById('graph-section-container').clientHeight
@@ -3150,7 +3549,6 @@ function GraphSection (props) {
 
             // draw graph
             const yLabel = countType === 'prevalence' ? 'Prevalence' : 'Incidence'
-            const plotData = countType === 'prevalence' ? prevalenceData : incidenceData
 
             getGraph(plotData, innerWidth, innerHeight, ticks, 'plot')
             drawAxisLabels(innerWidth, innerHeight, chartMargin, "Year", yLabel)
@@ -3264,15 +3662,38 @@ function GraphSection (props) {
         return () => window.removeEventListener('resize', drawUpset)
     }, [])
 
+    // upset (person counts): single concepts first, then the largest intersections, top 40
+    const upsetGroups = useMemo(() => {
+        if (!Array.isArray(personData)) return []
+        return [...personData].sort((a, b) => {
+            const aSize = a.group.split('-').length
+            const bSize = b.group.split('-').length
+            if (aSize === 1 && bSize > 1) return -1
+            if (aSize > 1 && bSize === 1) return 1
+            return b.person_counts - a.person_counts
+        }).slice(0, 40)
+    }, [personData])
+    // graph labels: only the concepts the chart shows. The upset (Person Counts) and the histogram (Lab Values) leave
+    // out concepts with no data; the other charts draw every concept (Prevalence / Incidence: zeros as a flat row of dots)
+    const toId = t => Number(String(t).replace(/\D/g, ''))
+    const labelConcepts = useMemo(() => {
+        if (countType === 'person' && Array.isArray(personData))
+            return new Set(upsetGroups.flatMap(d => d.group.split('-')).map(toId))
+        if (countType === 'measurement' && Array.isArray(measurementData) && measurementData.length > 0)
+            return new Set(measurementData.filter(d => +d.n_events > 0).map(d => toId(d.tagged_conceptid)))
+        return null
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [countType, personData, upsetGroups, measurementData])
+
     const orderedConcepts = useMemo(() => {
-        if (stackOrder !== 'size' || !stackData || stackData.length === 0) return selectedConcepts
+        if (stackOrder !== 'size' || !stackData || stackData.length === 0) return plotConcepts
         const total = c => d3.sum(stackData, row => row[c.name] ?? 0)
-        return [...selectedConcepts].sort((a, b) => total(b) - total(a))
-    }, [selectedConcepts, stackData, stackOrder])
+        return [...plotConcepts].sort((a, b) => total(b) - total(a))
+    }, [plotConcepts, stackData, stackOrder])
 
     // LABELS
     useEffect(()=> {
-        const groups = d3.group(orderedConcepts, d => d.name)
+        const groups = d3.group(labelConcepts ? orderedConcepts.filter(c => labelConcepts.has(c.name)) : orderedConcepts, d => d.name)
         function getNode(name) {return nodes.find(n => n.name === name) ? nodes.find(n => n.name === name) : nodes.map(n => n.mappings).flat().find(n => n.name === name)}
 
         function setActionsVisible(el, show) {
@@ -3447,7 +3868,7 @@ function GraphSection (props) {
                 },exit => exit.remove())  
         }
         updateLabels(groups)
-    },[orderedConcepts,hovered])
+    },[orderedConcepts,hovered,labelConcepts])
 
     useEffect(() => {
         const FADE = 0.8 
@@ -3520,6 +3941,7 @@ function GraphSection (props) {
                 <p className = "selectedText num" style = {{paddingTop:2}} id = 'annotation-value'></p>   
             </div>
             <div id = 'upset-tooltip' style = {{borderRadius: '4px'}} className = 'toolTip dropShadow'>
+                <p id = "upset-concept"></p>
                 <p id = "upset-name"></p>
                 <p className = "selectedText num" style = {{paddingTop:2}} id = 'upset-value'></p>   
             </div>
@@ -3538,7 +3960,7 @@ function GraphSection (props) {
                         )}    
                     </div>
                     <div className = 'filters' id = "graph-filters">
-                        <div className = "filterContainerVert" id = "gender-container" style = {{display: filterData.gender ? filterData.gender.length === 0 ? 'none' : 'flex' : 'none'}}>
+                        <div className = {`filterContainerVert ${graphFilter.gender.includes(-1) ? 'filter-all' : ''}`} id = "gender-container" style = {{display: filterData.gender ? filterData.gender.length === 0 ? 'none' : 'flex' : 'none'}}>
                             {filterTitle('Sex', genderSummary(), () => setGraphFilter(prev => ({...prev, gender: [-1]})))}
                             <div className = "filterFlex" id = 'gender-filter'>
                                 <div className = "filter-viz" id = "gender-viz"><svg id = "gender-svg"></svg></div>
@@ -3554,7 +3976,7 @@ function GraphSection (props) {
                             </div>
                         </div>
 
-                        <div className = "filterContainerVert" id = "age-container" style = {{display: filterData.age ? filterData.age.length === 0 ? 'none' : 'flex' : 'none'}}>
+                        <div className = {`filterContainerVert ${graphFilter.age.includes(-1) ? 'filter-all' : ''} ${ageFading ? 'filter-fading' : ''}`} id = "age-container" style = {{display: filterData.age ? filterData.age.length === 0 ? 'none' : 'flex' : 'none'}}>
                             {filterTitle('Age', ageSummary(), () => setGraphFilter(prev => ({...prev, age: [-1]})))}
                             <div className = "filterFlex btn" id = "age-filter" onMouseDown = {(e) => ageBrush(e,'down')} onMouseUp = {(e) => ageBrush(e,'up')} onMouseMove = {(e) => ageBrush(e,'move')}>
                                 <div className = "filter-viz" id = "age-viz"></div>
@@ -3647,42 +4069,54 @@ function GraphSection (props) {
                             </div>
                         </div>
                         <div id = "graph-container" ref={graphContainerRef} style = {{display: (countType === 'record' || countType === 'prevalence' || countType === 'incidence' || countType === 'measurement') && !graphLoading ? 'block' : 'none',position:'relative'}}>
-                            <div className = {`flex ${countType === 'record' && splitBy !== 'combined' ? 'compact' : ''}`} id = "rootline-container">
+                            <div className = {`flex ${countType === 'record' && !singleChart ? 'compact' : ''} ${expandedView || (countType === 'record' && splitBy === 'concept') ? 'expanded' : ''} ${narrowHeader ? 'two-rows' : ''}`} id = "rootline-container">
+                                {/* an expanded card: Back to the split view (its name goes on its own line below the controls) */}
+                                {expandedView &&
+                                    <div className = "btn flex expanded-back" role = "button" title = "Back to the split view (Esc)" onClick = {() => setExpanded(null)}>
+                                        <FontAwesomeIcon icon = {faArrowLeft} className = "expanded-back-icon" />
+                                        <p>Back</p>
+                                    </div>}
                                 {/* year range: plain text while the full range shows; the same white chip and round clear button as the graph filter titles once zoomed */}
-                                <div className = {`btn flex filter-title ${yearSelection ? 'filterActive' : ''}`}
+                                <div className = {`btn flex filter-title ${yearSelection ? 'filterActive' : ''}`} style = {{display: expandedView ? 'none' : undefined}}
                                     title = {yearSelection && extent ? `${extent[0]}-${extent[1]} (click to clear)` : undefined}
                                     onClick = {() => resetZoom()}>
                                     <p className = 'filterLabel'>{extent && extent[0]+'-'+extent[1]}</p>
                                     {yearSelection && <span className = "filter-clear"><FontAwesomeIcon icon={faX} /></span>}
                                 </div>
-                                <div className="flex" style={{gap: 10,display: countType === 'record' ? 'flex' : 'none'}}>
-                                    <p className = "order-label">Split by</p>
+                                <div className={`flex rl-controls ${countType === 'record' ? 'on' : ''}`} style={{gap: 10,display: countType === 'record' ? 'flex' : 'none'}}>
+                                    <div className = "flex rl-pair">
+                                    <p className = "order-label">Group by</p>
                                     <div className = 'toggle' id = "split-toggle">
                                         <div className = 'mainBtn slider' id = 'slider-split'>''</div>
                                         {splitOptions.map(o => (
                                             <div key = {o.id} className = {`btn toggle-itm ${o.disabled ? 'disabled' : ''}`} role = 'button' aria-pressed = {splitBy === o.id} aria-disabled = {!!o.disabled}
                                                 id = {'split-' + o.id}
                                                 title = {o.disabled ? 'Coming soon' : undefined}
-                                                onClick = {() => { if (!o.disabled) setSplitByPref(o.id) }}
+                                                onClick = {() => { if (!o.disabled) { setSplitByPref(o.id); setExpanded(null) } }}
                                                 style = {{fontWeight: splitBy === o.id ? 500 : 400, color: splitBy === o.id ? '#1d1d23' : '#565867'}}>{o.label}</div>
                                         ))}
                                     </div>
+                                    </div>
                                     <div className = {`flex split-switch-container ${magnitudeAvailable ? '' : 'disabled'}`}
                                         title = {magnitudeAvailable ? 'Split the charts into rows of similar magnitude, each with its own y-axis' : 'Everything is already within the same magnitude'}>
-                                        <p className = {`order-label ${magnitudeOn ? 'on' : ''}`}>Magnitude rows</p>
+                                        <p className = {`order-label ${magnitudeOn ? 'on' : ''}`}>Magnitude split</p>
                                         <label className = "rootline-switch">
                                             <input type = "checkbox" checked = {magnitudeOn} disabled = {!magnitudeAvailable} onChange = {e => setMagnitudePref(e.target.checked)} />
                                             <span className = "rootline-slider"></span>
                                         </label>
                                     </div>
+                                    {/* sidebar expanded: the controls break onto a second row here */}
+                                    <div className = "rl-break"></div>
+                                    <div className = "flex rl-pair">
                                     <p className = "order-label">Order by</p>
                                     <div className = 'toggle' id = "order-toggle">
                                         <div className = 'mainBtn slider' id = 'slider-order'>''</div>
                                         <div className = 'btn toggle-itm' role = 'button' aria-pressed = {stackOrder === 'hierarchy'} id = 'order-hierarchy' onClick = {() => setStackOrder('hierarchy')} style = {{fontWeight: stackOrder === 'hierarchy' ? 500 : 400, color: stackOrder === 'hierarchy' ? '#1d1d23' : '#565867'}}>Hierarchy</div>
                                         <div className = 'btn toggle-itm' role = 'button' aria-pressed = {stackOrder === 'size'} id = 'order-size' onClick = {() => setStackOrder('size')} style = {{fontWeight: stackOrder === 'size' ? 500 : 400, color: stackOrder === 'size' ? '#1d1d23' : '#565867'}}>Size</div>
                                     </div>
+                                    </div>
                                 </div>
-                                <div className = {`flex ${rootLineAllowed ? '' : 'rootline-disabled'}`} style = {{display: countType === 'record' ? 'flex' : 'none'}}
+                                <div className = {`flex rl-total ${rootLineAllowed ? '' : 'rootline-disabled'}`} style = {{display: countType === 'record' ? 'flex' : 'none'}}
                                     title = {rootLineAllowed ? undefined : 'Only available in the Hierarchy view and in the Combined view without magnitude rows'}>
                                     <div className = 'flex btn' style = {{pointerEvents:lineOn ? 'all' : 'none'}} onMouseEnter={() => {setHovered(['rootline'])}} onMouseLeave={() => {setHovered([])}}>
                                         <img className = 'marginRightLg' id = "rootline-icon" style = {{opacity:lineOn ? 1 : 0.3}} src={rootLineIcon} alt="root descendants line icon"/>
@@ -3698,8 +4132,38 @@ function GraphSection (props) {
                                         <span className="rootline-slider"></span>
                                     </label>
                                 </div> 
+                                {/* concept view: the hovered graph's readout, with Zoom to fit / Reset zoom at the right of the same line */}
+                                {countType === 'record' && splitBy === 'concept' && !expandedView &&
+                                    <div className = "cg-readout-row" style = {{height: READOUT_H}}>
+                                        <p id = "cg-readout" className = "graph-card-title expanded-name" style = {{height: READOUT_H, paddingRight: pinnedKey !== null ? 400 : 100}}></p>
+                                        <div className = "cg-readout-actions">
+                                            {pinnedKey !== null && <>
+                                                <div className = "pin-mode" role = "group" aria-label = "Pinned line scale">
+                                                    {[['values', 'Values'], ['shape', 'Shape']].map(([id, label]) => (
+                                                        <div key = {id} className = {`btn pin-mode-itm ${pinMode === id ? 'on' : ''}`} role = "button" aria-pressed = {pinMode === id}
+                                                            title = {id === 'values' ? 'Pinned line on each graph\'s own axis' : 'Pinned line scaled to each graph\'s peak'}
+                                                            onClick = {() => setPinMode(id)}>{label}</div>
+                                                    ))}
+                                                </div>
+                                                <span className = "pin-chip" title = {getConceptInfo(pinnedKey)?.concept_name}>
+                                                    <FontAwesomeIcon icon = {faThumbtack} className = "pin-chip-icon" />
+                                                    <span className = "pin-chip-name">{getConceptInfo(pinnedKey)?.concept_name ?? String(pinnedKey)}</span>
+                                                    <span className = "btn pin-chip-x" role = "button" title = "Unpin" onClick = {() => setPinnedKey(null)}>×</span>
+                                                </span>
+                                            </>}
+                                            <div className = "btn icon-btn concept-fit-btn" role = "button" aria-pressed = {conceptFit}
+                                                onClick = {() => setConceptFit(v => !v)}>
+                                                {conceptFit ? 'Reset zoom' : 'Zoom to fit'}
+                                            </div>
+                                        </div>
+                                    </div>}
+                                {expandedView &&
+                                    <p className = "graph-card-title expanded-name" title = {`${expandedView.name} ${expandedView.code}`}>
+                                        <span className = "graph-card-name">{expandedView.name}</span>
+                                        <span className = "graph-card-code num">{expandedView.code}</span>
+                                    </p>}
                             </div>
-                            <svg id = "graph" style = {{display: (countType === 'record' && splitBy === 'combined') || countType === 'prevalence' || countType === 'incidence' ? 'block' : 'none', overflow: 'visible'}}>
+                            <svg id = "graph" style = {{display: (countType === 'record' && singleChart) || countType === 'prevalence' || countType === 'incidence' ? 'block' : 'none', overflow: 'visible'}}>
                                 <g className = "brush"></g>
                                 <g className = "x-grid"></g>
                                 <g className = "axis-grid"></g>
@@ -3725,7 +4189,7 @@ function GraphSection (props) {
                                                 </div>}
                                             {row.cards.map(card => (
                                                 <div key = {card.id} className = "graph-card" style = {{height: hierarchyGrid.cardH}}>
-                                                    <div className = "graph-card-header" style = {{height: CARD_HEADER_H}}>
+                                                    <div className = "graph-card-header" style = {{height: CARD_HEADER_H}} title = "Click to expand" onClick = {() => expandCard(card)}>
                                                         <p className = "graph-card-title" title = {`${card.name} ${card.code}`}>
                                                             <span className = "graph-card-name">{card.name}</span>
                                                             <span className = "graph-card-code num">{card.code}</span>
@@ -3740,14 +4204,14 @@ function GraphSection (props) {
                                 </div>}
                             {/* CONCEPT VIEW: a column per hierarchy with 2+ cards across; bands run across the columns, each with a
                                 rail holding its peak range and y-axes. Scrolls both ways; the rail and column headers stay in view */}
-                            {countType === 'record' && conceptGrid && multiplesSize &&
+                            {countType === 'record' && conceptGrid && multiplesSize && !fitGrid &&
                                 <div id = "graph-multiples" className = "scroll-container concept-grid" style = {{height: multiplesSize.h, width: multiplesSize.w}}>
                                     <div className = "cg-inner" style = {{width: conceptGrid.innerW}}>
                                         <div className = "cg-header-row" style = {{height: CONCEPT_HEADER_H}}>
                                             <div className = "cg-corner" style = {{width: RAIL_W, marginRight: GRID_GAP}}><p>Records</p></div>
                                             {conceptGrid.columns.map((col, ci) => (
                                                 <div key = {col.id} className = {`cg-col-header ${ci > 0 ? 'divided' : ''}`}
-                                                    style = {{width: conceptGrid.colW, marginLeft: ci > 0 ? CONCEPT_COL_GAP : 0}}>
+                                                    style = {{width: col.w, marginLeft: ci > 0 ? CONCEPT_COL_GAP : 0}}>
                                                     <p className = "graph-card-title" title = {`${col.name} ${col.code}`}>
                                                         <span className = "graph-card-name">{col.name}</span>
                                                         <span className = "graph-card-code num">{col.code}</span>
@@ -3755,25 +4219,26 @@ function GraphSection (props) {
                                                 </div>
                                             ))}
                                         </div>
-                                        {conceptGrid.bands.map((band, bi) => {
+                                        {conceptGrid.bands.map(band => {
                                             const bandH = band.lines * conceptGrid.cardH + (band.lines - 1) * GRID_GAP + 2 * BAND_PAD
                                             return (
-                                                <div key = {band.id} className = "cg-band" style = {{height: bandH, marginTop: bi > 0 ? BAND_GAP : 0}}>
+                                                <div key = {band.id} className = "cg-band" style = {{height: bandH, marginTop: BAND_CHIP_ROOM}}>
                                                     <div className = "cg-rail" style = {{width: RAIL_W, marginRight: GRID_GAP}}>
                                                         <span className = {`mult-chip level-${Math.min(band.level, 3)}`}>{band.chip}</span>
                                                         <svg id = {'rail-' + band.id} className = "mult-rail-axis" width = {RAIL_W} height = {bandH}></svg>
                                                     </div>
                                                     {conceptGrid.columns.map((col, ci) => (
                                                         <div key = {col.id} className = {`cg-cell ${ci > 0 ? 'divided' : ''}`} style = {{
-                                                            width: conceptGrid.colW, marginLeft: ci > 0 ? CONCEPT_COL_GAP : 0, padding: `${BAND_PAD}px 0`,
-                                                            gridTemplateColumns: `repeat(${conceptGrid.across}, ${conceptGrid.cardW}px)`, gridAutoRows: conceptGrid.cardH, gap: `${GRID_GAP}px ${CONCEPT_CARD_GAP}px`}}>
+                                                            width: col.w, marginLeft: ci > 0 ? CONCEPT_COL_GAP : 0, padding: `${BAND_PAD}px 0`,
+                                                            gridTemplateColumns: `repeat(${col.across}, ${conceptGrid.cardW}px)`, gridAutoRows: conceptGrid.cardH, gap: `${GRID_GAP}px ${CONCEPT_CARD_GAP}px`}}>
                                                             {band.cells.get(col.id).map(card => (
-                                                                <div key = {card.id} className = {`graph-card cg-card ${card.isRoot ? 'root' : ''}`}>
-                                                                    <div className = "graph-card-header" style = {{height: CONCEPT_CARD_HEADER_H}}>
+                                                                <div key = {card.id} className = {`graph-card cg-card ${card.isRoot ? 'root' : ''} ${pinnedKey === card.key ? 'pinned' : ''}`}>
+                                                                    <div className = "graph-card-header" style = {{height: CONCEPT_CARD_HEADER_H}} onClick = {() => expandCard(card)}>
                                                                         <p className = "graph-card-title" title = {`${card.name} ${card.code}`}>
                                                                             <span className = "graph-card-name">{card.name}</span>
                                                                             <span className = "graph-card-code num">{card.code}</span>
                                                                         </p>
+                                                                        <PinButton pinned = {pinnedKey === card.key} onClick = {() => togglePin(card.key)} />
                                                                     </div>
                                                                     <svg id = {'card-svg-' + card.id} className = "graph-card-svg" width = {conceptGrid.cardW - 2} height = {conceptGrid.cardH - CONCEPT_CARD_HEADER_H - 2}></svg>
                                                                 </div>
@@ -3783,6 +4248,32 @@ function GraphSection (props) {
                                                 </div>
                                             )
                                         })}
+                                    </div>
+                                </div>}
+                            {/* ZOOM TO FIT: every concept as a mini area chart (laid out by fitGrid, drawn by drawFitGrid) */}
+                            {countType === 'record' && fitGrid && multiplesSize &&
+                                <div id = "graph-multiples" className = "scroll-container concept-fit" style = {{height: multiplesSize.h, width: multiplesSize.w}}>
+                                    <div className = "fit-inner" style = {{height: fitGrid.h, width: fitGrid.innerW}}>
+                                        {magnitudeOn && fitGrid.bands.map(band => (
+                                            <div key = {band.id} className = "fit-rail" style = {{top: band.top + FIT_LABEL_H, width: RAIL_W}}>
+                                                <span className = {`mult-chip level-${Math.min(band.level, 3)}`}>{band.chip}</span>
+                                                <span className = "fit-range num" id = {'fit-range-' + band.id}></span>
+                                            </div>
+                                        ))}
+                                        {!magnitudeOn && fitGrid.bands.map(band => (
+                                            <span key = {band.id} className = "fit-range fit-range-corner num" id = {'fit-range-' + band.id}></span>
+                                        ))}
+                                        {fitGrid.labels.map(l => (
+                                            <p key = {l.id} className = "fit-label" title = {l.title}
+                                                style = {{left: fitGrid.railW + l.x, top: l.y, width: Math.max(0, l.w), height: FIT_LABEL_H}}>{l.text}</p>
+                                        ))}
+                                        {fitGrid.cards.map(card => (
+                                            <div key = {card.id} className = {`graph-card cg-card fit-card ${card.isRoot ? 'root' : ''} ${pinnedKey === card.key ? 'pinned' : ''}`}
+                                                style = {{left: fitGrid.railW + card.x, top: card.y, width: fitGrid.cw, height: fitGrid.ch}}>
+                                                <svg id = {'card-svg-' + card.id} className = "graph-card-svg" width = {fitGrid.cw - 2} height = {fitGrid.ch - 2}></svg>
+                                                <PinButton pinned = {pinnedKey === card.key} onClick = {() => togglePin(card.key)} />
+                                            </div>
+                                        ))}
                                     </div>
                                 </div>}
                             <svg id="histogram" style = {{overflow:'visible',display: countType === 'measurement' ? 'block' : 'none'}}></svg>
