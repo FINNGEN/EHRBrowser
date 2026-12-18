@@ -400,7 +400,7 @@ function GraphSection (props) {
                         const line = lines[lines.length - 1]
                         const cx = x + gap
                         // the hierarchy's name over its first mini, and again where it carries on onto a new line
-                        if (i === 0 || wrapped) line.labels.push({ id: band.id + '-' + col.id, text: col.name, title: `${col.name} ${col.code}`, x: cx })
+                        if (i === 0 || wrapped) line.labels.push({ id: band.id + '-' + col.id + '-' + (lines.length - 1), text: col.name, title: `${col.name} ${col.code}`, x: cx })
                         line.items.push({ ...card, x: cx })
                         x = cx + cw
                     })
@@ -2478,7 +2478,6 @@ function GraphSection (props) {
     const totalOf = d => d.total ?? d.sum
     const filterOn = g => !graphFilter[g].includes(-1)
     const crossOn = g => ['gender', 'age', 'source'].some(k => k !== g && filterOn(k))
-    const fillOf = (d, g) => crossOn(g) && totalOf(d) > 0 ? Math.min(d.sum / totalOf(d), 1) : 1
     // select filter
     function filterSelect(id,type) {
         let all = []
@@ -2921,9 +2920,19 @@ function GraphSection (props) {
                     .attr("height", height)
                     .append('g')
                     .attr("transform", `translate(${width/2}, ${height/2 - piMargin}) rotate(180)`) 
-                const pieData = d3.pie().value(d => totalOf(d)).sort(null)(filterData.gender)
-                // each slice's radius: its filtered share of the area (sqrt), full when nothing else is selected
-                const sliceR = d => radius * Math.sqrt(fillOf(d.data, 'gender'))
+                // cross-filtering: the circle keeps its size and the split between the sexes changes to the filtered
+                // counts (the unfiltered split while the other groups select nothing, or when they leave no counts)
+                const crossSum = d3.sum(filterData.gender, d => d.sum ?? 0)
+                const pieData = d3.pie().value(d => crossOn('gender') && crossSum > 0 ? (d.sum ?? 0) : totalOf(d)).sort(null)(filterData.gender)
+                // a selected slice's outline (1.5, centred on its edge) ends exactly on the circle: the slice is half
+                // the outline smaller. The pie is also clipped to the circle, so the hover outline can't stick out.
+                const OUTLINE_HALF = 0.75
+                const sliceR = d => radius - (graphFilter.gender.includes(d.data.id) ? OUTLINE_HALF : 0)
+                d3.select('#gender-svg').selectAll('clipPath#gender-clip').data([null]).join(enter => {
+                    const cp = enter.append('clipPath').attr('id', 'gender-clip')
+                    cp.append('circle').attr('cx', 0).attr('cy', 0)
+                    return cp
+                }).select('circle').attr('r', radius)
                 const sliceArc = a => a.endAngle === a.startAngle ? null : d3.arc().innerRadius(0).outerRadius(a.r)(a)
 
                 const arcGenerator = d3.arc()
@@ -2955,7 +2964,7 @@ function GraphSection (props) {
                             .classed('vizInactive', d => !graphFilter.gender.includes(d.data.id))
                             .classed('vizActive', d => graphFilter.gender.includes(d.data.id))
                             .attr('id', d => 'geometry-'+d.data.id)
-                            .classed('cross', crossOn('gender'))
+                            .attr('clip-path', 'url(#gender-clip)')
                             .attr("d", d => sliceArc({ ...d, r: sliceR(d) }))
                             .each(function (d) { this._current = { startAngle: d.startAngle, endAngle: d.endAngle, r: sliceR(d) } })
                             .on("mouseover", (e,d) => filterHover(d.data.id, "enter",'gender'))
@@ -2976,7 +2985,7 @@ function GraphSection (props) {
                             .attr("transform", `translate(${width/2}, ${height/2 - piMargin})`)
                     },update=>{
                         update.select('.arc-path')
-                            .classed('cross', crossOn('gender'))
+                            .attr('clip-path', 'url(#gender-clip)')
                             .classed('vizInactive', d => !graphFilter.gender.includes(d.data.id))
                             .classed('vizActive', d => graphFilter.gender.includes(d.data.id))
                             .on("mouseover", (e,d) => filterHover(d.data.id, "enter",'gender'))
@@ -3065,11 +3074,7 @@ function GraphSection (props) {
                     })   
                 // source viz
                 const allSources = filterData.source.map(d => d.codes).flat()
-                const subtract = filterData.age.length < 11 ? 40 : 60
-                const add = filterData.age.length < 11 ? 40 : 30
-                const sourceWidth = document.getElementById("graph-filters").clientWidth - document.getElementById('gender-container').clientWidth - document.getElementById('age-container').clientWidth - (5*allSources.length) - subtract
-                const maxWidth = sourceWidth + add
-                document.getElementById("header-sources").style.maxWidth =  maxWidth + 'px'
+                // (the collapsed Visit type dropdown is sized by flex: it fills the room Sex and Age leave, see #source-collapsed)
                 // const filteredSources = filterData.source.map(obj => ({...obj,codes:obj.codes.filter(c => c.sum !== 0)})).filter(obj => obj.codes.length > 0)
                 // const allFiltered = filteredSources.map(d => d.codes).flat().map(d => d.id)
                 // const categorySums = filteredSources.map(obj => d3.sum(obj.codes.map(c => c.sum)))
@@ -3320,25 +3325,24 @@ function GraphSection (props) {
                     .sort((a, b) => d3.descending(a.total, b.total))
                 sourceViz.selectAll('.source-overflow').remove()
 
-                const axis = sourceViz.selectAll('.source-axis')
-                    .data(maxCategorySum > 0 ? [maxCategorySum] : [])
-                    .join(enter => {
-                        const div = enter.append('div').classed('source-axis num', true)
-                        div.append('p').classed('source-axis-label', true).style('margin', 0)
-                        div.append('div').classed('source-axis-tick', true)
-                        return div
-                    })
-                axis.lower()
-                    .style('width', '100%')
-                    .style('box-sizing', 'border-box')
-                    .style('text-align', 'right')
-                    .style('font-size', '8px')
-                    .style('color', '#565867')
-                axis.select('.source-axis-label')
-                    .text(d => abbreviateNumber(d))
-                axis.select('.source-axis-tick')
-                    .style('height', '4px')
-                    .style('border-right', '1px solid #c9c9d5')
+                // the max marker: the largest category's (cross-filtered) count, as the last item in that category's
+                // row (a flex box), so it sits at the row's end; label and tick are drawn just above it (see .source-max).
+                // The .source-axis row above the bars only keeps their room.
+                const sumOf = c => c.sum ?? totalOf(c)
+                const largest = d3.greatest(filteredSources, cat => d3.sum(cat.codes, sumOf))
+                const largestSum = largest ? d3.sum(largest.codes, sumOf) : 0
+                sourceViz.selectAll('.source-axis').data([null]).join('div').attr('class', 'source-axis').lower().selectAll('*').remove()
+                sourceViz.selectAll('.category').each(function (cat) {
+                    const marker = d3.select(this).selectAll('.source-max')
+                        .data(largest && cat.key === largest.key && largestSum > 0 ? [largestSum] : [])
+                        .join(enter => {
+                            const div = enter.append('div').attr('class', 'source-max num')
+                            div.append('p').attr('class', 'source-axis-label')
+                            div.append('div').attr('class', 'source-axis-tick')
+                            return div
+                        })
+                    marker.raise().select('.source-axis-label').text(d => abbreviateNumber(d))
+                })
 
                 const sourceSelections = !graphFilter.source.includes(-1) && !allSources.filter(s => totalOf(s) > 0).map(s => s.id).every(id => graphFilter.source.includes(id)) ? graphFilter.source.map(id => allSources.find(d => d.id === id).code) : ['All']
                 d3.select('#header-sources').classed('dropdownHeader-flexPadding',!sourceSelections.includes('All') ? true : false)
@@ -3369,8 +3373,6 @@ function GraphSection (props) {
                         if (sources.length === 0) sources = [-1]
                         setGraphFilter(prev => ({...prev,source: sources}))
                     })
-                const minWidth = document.getElementById('dropdown-sources').clientWidth - 12
-                document.getElementById("header-sources").style.minWidth = minWidth > maxWidth ? maxWidth + 'px' : minWidth  + 'px'
             } 
         }
     },[filterData,graphSectionWidth])

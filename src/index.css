@@ -609,6 +609,10 @@ h4 {
 .dropdownHeader.class-single .class-selection {
   margin-right: 0;
 }
+/* ...and never a caret (the click-outside handler shows the closed caret again on any click elsewhere) */
+.dropdownHeader.class-single .dropBtn {
+  display: none !important;
+}
 .dropdownHeader.dropdownHeader-flexPadding {
   background-color: #e4e4e7;   /* same as the band tracks, so it shows on the grey filter strip */
   border-color: transparent;
@@ -2227,11 +2231,6 @@ textarea:focus {
   border-right: none !important;
   border-radius: 2px;
 }
-/* cross-filtering: unselected pie slices are a step darker while another filter group has a selection on, so the
-   shrunken slices read against the strip */
-path.arc-path.cross.vizInactive {
-  fill: #d6d6dc;
-}
 /* visit type bars: same small rounding as the age bars */
 .source-geometry {
   border-radius: 2px;
@@ -3709,4 +3708,78 @@ input:checked + .rootline-slider::before {
   background-color: white;
   color: #1d1d23;
   font-weight: 500;
+}
+
+/* visit type: the max marker, the last item in the largest category's row; its count and tick sit just above the
+   row's end, in the room kept by the empty .source-axis row over the bars */
+.source-axis {
+  height: 15px;
+}
+.source-max {
+  position: relative;
+  flex: 0 0 0;
+  width: 0;
+  align-self: stretch;
+}
+.source-max .source-axis-label {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  margin: 0;
+  font-size: 8px;
+  line-height: 10px;
+  color: #565867;
+  white-space: nowrap;
+}
+.source-max .source-axis-tick {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  height: 4px;
+  border-right: 1px solid #c9c9d5;
+}
+
+/* collapsed Visit type: the dropdown fills the room Sex and Age leave and never more (flex, min-width 0) */
+#source-collapsed {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+#header-sources {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#header-sources .dropdownTitle {
+  min-width: 0;
+}
+/* Age can give up room when the strip is tight: the bands and the bars above them share a 42px basis and shrink
+   together (so they stay lined up) down to 28px; Visit type keeps at least 90px */
+#age-container {
+  min-width: 0;
+  flex-shrink: 1;
+}
+#age-filter,
+#age-container .band-track,
+#age-viz {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+#age-labels .band,
+#age-viz .age-geometry {
+  flex: 0 1 42px;
+  min-width: 28px;
+}
+#age-viz .age-rect {
+  width: 100%;
+}
+/* the bars' row is as wide as the bands' row under it (the column centres its items, which would let it shrink) */
+#age-filter > #age-viz {
+  align-self: stretch;
+}
+#age-viz .age-p {
+  white-space: nowrap;
+}
+#source-container {
+  min-width: 90px;
 }
